@@ -1,0 +1,19 @@
+﻿# Ignore common user folders that appear in your repo root
+AppData/
+Desktop/
+Documents/
+Downloads/
+OneDrive/
+Pictures/
+Videos/
+*.log
+
+node_modules/
+*.log
+.venv/
+backend/frontend/node_modules/
+instance/dev.db
+*.pyc
+__pycache__/
+.vscode/
+.env
