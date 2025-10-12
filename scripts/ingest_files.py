@@ -4,6 +4,11 @@ import uuid
 import importlib.util
 from typing import Optional, Tuple, Dict
 from sqlalchemy import text
+import json
+import csv
+import io
+import re
+from zipfile import ZipFile
 
 # --- Load /app/app.py explicitly so we can access app & db ---
 spec = importlib.util.spec_from_file_location("app_module", "/app/app.py")
@@ -121,6 +126,77 @@ def upsert_question(rec: Dict) -> bool:
         """), rec)
         db.session.commit()
         return True
+
+def parse_metadata_from_zip(zipf: ZipFile):
+    """
+    Read metadata.json or metadata.csv from a ZipFile and return a mapping:
+      basename -> { "difficulty": float, "tags": [...], "course": str, "concepts": [...] }
+    This must be a pure util (no dynamic imports of app).
+    """
+    meta = {}
+    try:
+        names = set(zipf.namelist())
+    except Exception:
+        return meta
+
+    if "metadata.json" in names:
+        try:
+            data = zipf.read("metadata.json")
+            j = json.loads(data.decode("utf8"))
+            if isinstance(j, dict):
+                for k, v in j.items():
+                    if not isinstance(v, dict):
+                        continue
+                    entry = {}
+                    if "difficulty" in v:
+                        try:
+                            entry["difficulty"] = float(v["difficulty"])
+                        except Exception:
+                            pass
+                    if "tags" in v and v["tags"]:
+                        if isinstance(v["tags"], (list, tuple)):
+                            entry["tags"] = [t.strip() for t in v["tags"] if str(t).strip()]
+                        else:
+                            entry["tags"] = [t.strip() for t in re.split("[,;]", str(v["tags"])) if t.strip()]
+                    if "course" in v and v["course"]:
+                        entry["course"] = str(v["course"]).strip()
+                    if "concepts" in v and v["concepts"]:
+                        if isinstance(v["concepts"], (list, tuple)):
+                            entry["concepts"] = [c.strip() for c in v["concepts"] if str(c).strip()]
+                        else:
+                            entry["concepts"] = [c.strip() for c in re.split("[,;]", str(v["concepts"])) if c.strip()]
+                    meta[os.path.basename(k)] = entry
+        except Exception:
+            pass
+
+    if "metadata.csv" in names:
+        try:
+            data = zipf.read("metadata.csv").decode("utf8")
+            rdr = csv.DictReader(io.StringIO(data))
+            for row in rdr:
+                fname = (row.get("filename") or row.get("file") or "").strip()
+                if not fname:
+                    continue
+                entry = {}
+                if row.get("difficulty"):
+                    try:
+                        entry["difficulty"] = float(row.get("difficulty"))
+                    except Exception:
+                        pass
+                tags = row.get("tags") or row.get("tag") or ""
+                if tags:
+                    entry["tags"] = [t.strip() for t in re.split("[,;]", tags) if t.strip()]
+                course = row.get("course") or ""
+                if course:
+                    entry["course"] = course.strip()
+                concepts = row.get("concepts") or row.get("concept") or ""
+                if concepts:
+                    entry["concepts"] = [c.strip() for c in re.split("[,;]", concepts) if c.strip()]
+                meta[os.path.basename(fname)] = entry
+        except Exception:
+            pass
+
+    return meta
 
 def main():
     ensure_table()

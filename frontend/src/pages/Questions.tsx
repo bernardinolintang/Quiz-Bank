@@ -17,6 +17,12 @@ export default function Questions(){
   const [asmTitle, setAsmTitle] = useState('My assembly')
   const [asmCourse, setAsmCourse] = useState('')
 
+  const [courseFilter, setCourseFilter] = useState('')
+  const [conceptFilter, setConceptFilter] = useState('')
+  const [tagsFilter, setTagsFilter] = useState('')
+  const [diffMin, setDiffMin] = useState('')
+  const [diffMax, setDiffMax] = useState('')
+
   const load = ()=>{
     const params:any = {}
     if(tags) params.tags = tags
@@ -131,6 +137,16 @@ export default function Questions(){
     }finally{ setCreating(false) }
   }
 
+  function fetchQuestions(){
+    const params = new URLSearchParams()
+    if(courseFilter) params.set('course', courseFilter)
+    if(conceptFilter) params.set('concept', conceptFilter)
+    if(tagsFilter) params.set('tags', tagsFilter)
+    if(diffMin) params.set('difficulty_min', diffMin)
+    if(diffMax) params.set('difficulty_max', diffMax)
+    axios.get('/questions?'+params.toString()).then(r=>r.data.items).then(setItems).catch(()=>{})
+  }
+
   return (
     <div className="p-6">
       <h1 className="text-xl font-semibold mb-4">Questions</h1>
@@ -154,6 +170,15 @@ export default function Questions(){
         </select>
         <button onClick={load} className="px-2 py-1 bg-gray-200">Filter</button>
         <button onClick={()=>{ setTags(''); setCourse(''); setDifficulty(''); load() }} className="px-2 py-1 bg-gray-100">Clear</button>
+      </div>
+
+      <div className="mb-4 flex gap-2">
+        <input placeholder="Course (DSA3101)" value={courseFilter} onChange={e=>setCourseFilter(e.target.value)} className="border p-1" />
+        <input placeholder="Concept" value={conceptFilter} onChange={e=>setConceptFilter(e.target.value)} className="border p-1" />
+        <input placeholder="Tags (csv)" value={tagsFilter} onChange={e=>setTagsFilter(e.target.value)} className="border p-1" />
+        <input placeholder="diff min" value={diffMin} onChange={e=>setDiffMin(e.target.value)} className="border p-1" />
+        <input placeholder="diff max" value={diffMax} onChange={e=>setDiffMax(e.target.value)} className="border p-1" />
+        <button onClick={fetchQuestions} className="px-2 py-1 bg-gray-200">Filter</button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
