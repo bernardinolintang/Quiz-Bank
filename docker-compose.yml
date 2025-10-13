@@ -15,7 +15,7 @@ services:
     build: .
     command: python app.py
     environment:
-      DATABASE_URL: postgres://postgres:postgres@db:5432/quizbank
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/quizbank
       JWT_SECRET: devsecret-change-me
     ports:
       - "8000:8000"
@@ -25,9 +25,9 @@ services:
   frontend:
     build: ./frontend
     environment:
-      VITE_API_URL: http://backend:8000
+      VITE_API_URL: http://localhost:8000
     ports:
-      - "5173:5173"
+      - "5173:80"
     depends_on:
       - backend
 
