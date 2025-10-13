@@ -1,9 +1,0 @@
-﻿# Ignore common user folders that appear in your repo root
-AppData/
-Desktop/
-Documents/
-Downloads/
-OneDrive/
-Pictures/
-Videos/
-*.log
