@@ -2,7 +2,7 @@
 import os, uuid, datetime as dt
 from functools import wraps
 from typing import Optional, Dict, Any, List
-from flask import Flask, jsonify, request, make_response, g
+from flask import Flask, jsonify, request, make_response, g, redirect, send_from_directory, current_app
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
 from rapidfuzz import fuzz
@@ -27,6 +27,9 @@ import importlib.util
 import pathlib
 import sys
 import traceback
+import re
+from flask import jsonify
+from flask_cors import CORS
 
 # ingest helper is imported lazily inside handlers to avoid circular imports
 # from scripts.ingest_files import parse_metadata_from_zip
@@ -35,12 +38,46 @@ import traceback
 # App & DB setup
 # --------------------------------------------------------------------
 app = Flask(__name__)
+
 app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
     "DATABASE_URL", "postgresql://postgres:postgres@db:5432/postgres"
 )
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["JWT_SECRET"] = os.getenv("JWT_SECRET", "devsecret-change-me")
 db = SQLAlchemy(app)
+
+# enable CORS for Streamlit/dev
+CORS(app, resources={r"/*": {"origins": "*"}})
+
+# Optional: allow skipping JWT during Streamlit prototyping
+STREAMLIT_MODE = os.getenv("STREAMLIT_MODE", "0") == "1"
+
+def maybe_skip_auth(deco_or_fn):
+    """
+    Use as a decorator wrapper to skip auth in STREAMLIT_MODE.
+    If used like @maybe_skip_auth on a function it returns the function unchanged
+    when STREAMLIT_MODE==1; otherwise behaves as identity (no-op wrapper).
+    If you pass a decorator (e.g. require_role(...)), apply it conditionally:
+      @maybe_skip_auth
+      @require_role("admin")
+      def protected(...):
+          ...
+    """
+    # if called directly as a decorator on a function
+    if callable(deco_or_fn) and not hasattr(deco_or_fn, "__closure__"):
+        fn = deco_or_fn
+        if STREAMLIT_MODE:
+            return fn
+        return fn
+    # otherwise it's being used to wrap another decorator or function at definition time
+    def wrapper(deco):
+        if STREAMLIT_MODE:
+            # return identity decorator (skip auth)
+            def identity(fn):
+                return fn
+            return identity
+        return deco
+    return wrapper
 
 # --------------------------------------------------------------------
 # Auth helpers
@@ -192,16 +229,35 @@ def _try_load_file(path: pathlib.Path) -> bool:
     if not path.exists():
         return False
     try:
-        # read file and make minimal SQL compatibility replacements so bootstrap() in external files
-        # can run against SQLite without failing on Postgres-specific tokens like NOW()/SERIAL
         src = path.read_text(encoding="utf-8")
-        src = src.replace("NOW()", "CURRENT_TIMESTAMP")
-        src = src.replace("SERIAL", "INTEGER")
-        src = src.replace("DOUBLE PRECISION", "REAL")
+
+        # Only apply PostgreSQL -> SQLite compatibility fixes when using sqlite
+        db_url = os.getenv("DATABASE_URL", "") or app.config.get("SQLALCHEMY_DATABASE_URI", "")
+        if "sqlite" in db_url.lower():
+            src = src.replace("NOW()", "CURRENT_TIMESTAMP")
+            src = src.replace("SERIAL", "INTEGER")
+            src = src.replace("DOUBLE PRECISION", "REAL")
+            src = re.sub(r"DO\s*\$\$.*?\$\$\s*;", "", src, flags=re.IGNORECASE | re.DOTALL)
+            src = re.sub(
+                r"(CREATE\s+INDEX\s+.*?USING\s+GIN\s*\(.*?\);\s*)",
+                lambda m: "-- " + m.group(1).replace("\n", " "),
+                src,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            src = re.sub(r"EXECUTE\s+'[^']*CREATE\s+INDEX[^']*';", "", src, flags=re.IGNORECASE)
+
+        # Prevent empty text("""...""") from producing an empty SQL string
+        # Replace instances where triple quotes contain only whitespace with a harmless SELECT
+        src = re.sub(
+            r'text\(\s*"""(?:\s|\r|\n)*?"""\s*\)',
+            "text('SELECT 1')",
+            src,
+            flags=re.DOTALL,
+        )
+
         # load module from modified source (avoid executing original on-disk file)
         spec = importlib.util.spec_from_file_location(f"external_routes_{path.stem}", str(path))
         mod = importlib.util.module_from_spec(spec)
-        # expose current app object to the loaded module
         setattr(mod, "app", app)
         sys.modules[spec.name] = mod
         exec(compile(src, str(path), "exec"), mod.__dict__)
@@ -224,3 +280,114 @@ _candidates = [
 for candidate in _candidates:
     if _try_load_file(candidate):
         break
+
+# add a tiny health endpoint that lists registered routes
+@app.route("/_health", methods=["GET"])
+def _health():
+    routes = []
+    for r in sorted(app.url_map.iter_rules(), key=lambda x: str(x)):
+        routes.append({
+            "rule": str(r),
+            "methods": sorted(list(r.methods - {"HEAD", "OPTIONS"}))
+        })
+    return jsonify({"status": "ok", "routes": routes})
+
+# health alias expected by docker healthcheck
+@app.route("/health", methods=["GET"])
+def health_alias():
+    return _health()
+
+# path where your frontend build is placed (set FRONTEND_DIR env to override)
+FRONTEND_DIR = os.getenv(
+    "FRONTEND_DIR",
+    str(pathlib.Path(__file__).resolve().parent / "frontend" / "build"),
+)
+
+# replace the existing root handler to serve the frontend index if present
+from flask import send_from_directory, redirect, jsonify
+
+# serve Vite output (dist) or fall back to legacy build folder
+FRONTEND_DIRS = [
+    pathlib.Path(__file__).resolve().parent / "frontend" / "dist",   # Vite output
+    pathlib.Path(__file__).resolve().parent / "frontend" / "build",  # other tools
+]
+
+def _find_frontend_dir():
+    for p in FRONTEND_DIRS:
+        if p.exists() and p.is_dir():
+            return p
+    return None
+
+@app.route("/", methods=["GET"])
+def root():
+    build = _find_frontend_dir()
+    if build:
+        return send_from_directory(str(build), "index.html")
+    return redirect("/_health")
+
+@app.route("/<path:requested>", methods=["GET"])
+def serve_frontend(requested):
+    build = _find_frontend_dir()
+    if not build:
+        return redirect("/_health")
+    target = build / requested
+    if target.exists() and target.is_file():
+        return send_from_directory(str(build), requested)
+    return send_from_directory(str(build), "index.html")
+
+from flask import request, jsonify
+import json
+from urllib.parse import parse_qs
+import datetime as dt
+
+# Dev-friendly auth endpoint (temporary)
+@app.route("/auth/login", methods=["POST"])
+def auth_login():
+    # try Flask JSON first
+    data = request.get_json(silent=True)
+    if not data:
+        # try request.form (multipart/x-www-form-urlencoded)
+        if request.form:
+            data = request.form.to_dict()
+        else:
+            # try raw body as JSON or urlencoded
+            raw = request.get_data(as_text=True) or ""
+            raw = raw.strip()
+            if raw:
+                try:
+                    data = json.loads(raw)
+                except Exception:
+                    try:
+                        # parse x-www-form-urlencoded fallback
+                        parsed = parse_qs(raw)
+                        data = {k: v[0] for k, v in parsed.items()}
+                    except Exception:
+                        data = {}
+            else:
+                data = {}
+
+    email = (data.get("email") or data.get("username") or "").strip()
+    password = (data.get("password") or "").strip()
+    if not email or not password:
+        return jsonify({"error": "missing credentials"}), 400
+
+    # dev-only quick account
+    if email == "test@example.com" and password == "test123":
+        payload = {"sub": email, "iat": int(dt.datetime.utcnow().timestamp())}
+        token = jwt.encode(payload, app.config.get("JWT_SECRET", "devsecret-change-me"), algorithm="HS256")
+        return jsonify({"token": token})
+
+    return jsonify({"error": "invalid credentials"}), 401
+
+if __name__ == "__main__":
+    try:
+        bootstrap()
+    except Exception:
+        pass
+
+    print("Registered routes:")
+    for rule in sorted(app.url_map.iter_rules(), key=lambda r: str(r)):
+        methods = ",".join(sorted(rule.methods - {"HEAD", "OPTIONS"}))
+        print(f"{methods:20} -> {rule}")
+
+    app.run(host=os.getenv("FLASK_HOST","0.0.0.0"), port=int(os.getenv("FLASK_PORT","8000")))

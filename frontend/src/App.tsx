@@ -1,5 +1,5 @@
 import React from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route } from 'react-router-dom'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -10,6 +10,7 @@ import Performance from './pages/Performance'
 import Profile from './pages/Profile'
 import Navbar from './components/Navbar'
 import Sidebar from './components/Sidebar'
+import Upload from './pages/Upload'
 
 export default function App(){
   const Layout = ({children}:{children:React.ReactNode}) => (

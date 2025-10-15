@@ -3,33 +3,33 @@ services:
   db:
     image: postgres:16
     environment:
+      POSTGRES_DB: quizbank
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: quizbank
     volumes:
       - db_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
 
   backend:
     build: .
-    command: python app.py
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@db:5432/quizbank
-      JWT_SECRET: devsecret-change-me
-    ports:
-      - "8000:8000"
+    volumes:
+      - ./:/app:rw
+      - ./frontend/build:/app/frontend/build:ro
     depends_on:
       - db
-
-  frontend:
-    build: ./frontend
     environment:
-      VITE_API_URL: http://backend:8000
+      - FLASK_HOST=0.0.0.0
+      - FLASK_PORT=8000
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/postgres
+      - JWT_SECRET=please-change-me
+      - STREAMLIT_MODE=1
     ports:
-      - "5173:5173"
-    depends_on:
-      - backend
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 20s
+      timeout: 3s
+      retries: 5
+    command: bash -lc "pip install -r requirements.txt --no-cache-dir || true && python -u app.py"
 
 volumes:
   db_data:
