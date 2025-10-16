@@ -1,14 +1,12 @@
+# simple Python image for backend
 FROM python:3.11-slim
-
-# set working dir
 WORKDIR /app
 
-# install dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY . /app
 
-# copy app code
-COPY . .
+# install requirements if present
+RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi
 
-# run app
+EXPOSE 8000
+
 CMD ["python", "app.py"]

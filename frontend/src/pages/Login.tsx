@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import axios from '../api/client'
+import { login as apiLogin } from '../lib/api'
 
 export default function Login(){
   const [email, setEmail] = useState('')
@@ -10,16 +11,24 @@ export default function Login(){
     e.preventDefault()
     setError('')
     try{
-      const res = await axios.post('/auth/login', { email, password })
-      const tok = res.data?.token
+      // prefer shared helper, but keep axios fallback
+      const res = await apiLogin(email, password).catch(()=> null) || await axios.post('/auth/login', { email, password })
+      const data = res?.data || res || {}
+      const tok = data?.token || data?.access_token || data?.accessToken || data?.access?.token
       if(tok){
         localStorage.setItem('jwt', tok)
+        // keep zustand store in sync if present
+        try{ const mod = await import('../lib/useAuth'); mod.default.getState?.().setToken(tok) }catch(e){}
         window.location.href = '/'
       } else {
-        setError('Invalid login')
+        // show server response if present
+        const msg = data?.error || data?.message || JSON.stringify(data) || 'Invalid login'
+        setError(msg)
       }
     }catch(err:any){
-      setError(err?.response?.data?.error || 'Login failed')
+      const server = err?.response?.data
+      const msg = server?.error || server?.message || JSON.stringify(server) || err?.message || 'Login failed'
+      setError(msg)
     }
   }
 
