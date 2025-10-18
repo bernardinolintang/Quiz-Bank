@@ -10,6 +10,12 @@ services:
       - db_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    healthcheck:                                       
+      test: ["CMD-SHELL", "pg_isready -U postgres -d quizbank || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
   backend:
     build: .
@@ -21,13 +27,15 @@ services:
     environment:
       - FLASK_HOST=0.0.0.0
       - FLASK_PORT=8000
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/postgres
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/quizbank
       - JWT_SECRET=please-change-me
       - STREAMLIT_MODE=1
       - DB_HOST=db
-      - DB_NAME=postgres
+      - DB_NAME=quizbank
       - DB_USER=postgres
       - DB_PASS=postgres
+      - CORS_ORIGINS=http://localhost:8501
+      - FLASK_ENV=production
     ports:
       - "8000:8000"
     healthcheck:
@@ -36,6 +44,8 @@ services:
       timeout: 3s
       retries: 5
     command: bash -lc "pip install -r requirements.txt --no-cache-dir || true && python -u app.py"
+    restart: unless-stopped
+    
   frontend:
     build:
       context: ./frontend
@@ -45,7 +55,14 @@ services:
       - backend
     environment:
       - API_BASE_URL=http://backend:8000 
-    command: streamlit run Home.py --server.address 0.0.0.0 --server.port 8501
+      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+    command: streamlit run Home.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    healthcheck: 
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8501/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
 volumes:
   db_data:
