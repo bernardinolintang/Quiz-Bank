@@ -51,7 +51,8 @@ export default function Questions(){
     fd.append('file', file)
     setMsg('Uploading...')
     try{
-      const r = await axios.post('/questions/ingest_zip', fd, { headers: {'Content-Type': 'multipart/form-data'} })
+      // do NOT set Content-Type header when sending FormData; let the browser set the boundary
+      const r = await axios.post('/questions/ingest_zip', fd)
       setMsg(`Added ${r.data.added}, updated ${r.data.updated}, skipped ${r.data.skipped}, errors ${r.data.errors}`)
       load()
     }catch(err:any){
@@ -78,7 +79,7 @@ export default function Questions(){
   const [saving, setSaving] = useState(false)
   const loadUserCarts = async ()=>{
     try{
-      const token = localStorage.getItem('token')
+  const token = localStorage.getItem('jwt')
       const headers:any = {}
       if(token) headers.Authorization = `Bearer ${token}`
       const r = await axios.get('/carts', { headers })
@@ -92,7 +93,7 @@ export default function Questions(){
     if(selectedIds.length===0){ setMsg('No items to save'); return }
     setSaving(true)
     try{
-      const token = localStorage.getItem('token')
+  const token = localStorage.getItem('jwt')
       const headers:any = {}
       if(token) headers.Authorization = `Bearer ${token}`
       // create cart
@@ -108,7 +109,7 @@ export default function Questions(){
 
   const loadCartIntoLocal = async (cid:string)=>{
     try{
-      const token = localStorage.getItem('token')
+  const token = localStorage.getItem('jwt')
       const headers:any = {}
       if(token) headers.Authorization = `Bearer ${token}`
       const r = await axios.get(`/carts/${cid}`, { headers })

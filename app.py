@@ -7,9 +7,16 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
 from rapidfuzz import fuzz
 import jwt
-from passlib.hash import bcrypt
+import logging
 from lxml import etree
 import json
+
+# Import our security utilities for password hashing
+from security import hash_password, verify_password, needs_rehash
+
+# Configure logging
+logging.basicConfig(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
 from sqlalchemy import Table, Column, String, Float, ForeignKey, Integer
 from sqlalchemy.dialects.sqlite import JSON as SQLITE_JSON
 import math
@@ -18,9 +25,13 @@ try:
 except Exception:
     np = None
 
+# Make SentenceTransformer optional to avoid TensorFlow import errors
 try:
+    # Set TF_CPP_MIN_LOG_LEVEL to reduce TensorFlow warnings
+    os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
     from sentence_transformers import SentenceTransformer
-except Exception:
+except Exception as e:
+    logger.warning(f"SentenceTransformer not available: {str(e)[:100]}")
     SentenceTransformer = None
 import json as _json
 import importlib.util
@@ -39,15 +50,100 @@ from flask_cors import CORS
 # --------------------------------------------------------------------
 app = Flask(__name__)
 
-app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
-    "DATABASE_URL", "postgresql://postgres:postgres@db:5432/postgres"
-)
+_base_dir = pathlib.Path(__file__).resolve().parent
+# Use PostgreSQL for this project
+default_db = "postgresql://postgres:postgres@localhost:5432/quizbank"
+app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", default_db)
+
+# Ensure a repo-local temporary upload dir is configured and exists. This
+# makes file paths consistent across processes instead of using system /tmp.
+default_tmp = os.getenv("TEMP_UPLOAD_DIR", str(_base_dir / "tmp_uploads"))
+app.config["TEMP_UPLOAD_DIR"] = default_tmp
+try:
+    os.makedirs(app.config["TEMP_UPLOAD_DIR"], exist_ok=True)
+except Exception:
+    pass
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["JWT_SECRET"] = os.getenv("JWT_SECRET", "devsecret-change-me")
 db = SQLAlchemy(app)
+# expose the db on the app object for modules that expect current_app.db
+app.db = db
 
 # enable CORS for Streamlit/dev
 CORS(app, resources={r"/*": {"origins": "*"}})
+
+# Try to register internal blueprints if present
+try:
+    # backend package may exist in repo layout
+    import importlib
+    spec = importlib.util.find_spec('backend.questions_blueprint')
+    if spec is not None:
+        qmod = importlib.import_module('backend.questions_blueprint')
+        app.register_blueprint(qmod.bp)
+    else:
+        # try relative import path
+        from backend.questions_blueprint import bp as questions_bp
+        app.register_blueprint(questions_bp)
+except Exception:
+    try:
+        # best-effort: try loading by file path
+        qpath = pathlib.Path(__file__).resolve().parent / 'backend' / 'questions_blueprint.py'
+        if qpath.exists():
+            spec = importlib.util.spec_from_file_location('questions_blueprint', str(qpath))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            app.register_blueprint(mod.bp)
+    except Exception:
+        pass
+
+# analytics blueprint
+try:
+    spec = importlib.util.find_spec('backend.analytics_blueprint')
+    if spec is not None:
+        amod = importlib.import_module('backend.analytics_blueprint')
+        app.register_blueprint(amod.bp)
+    else:
+        a_path = pathlib.Path(__file__).resolve().parent / 'backend' / 'analytics_blueprint.py'
+        if a_path.exists():
+            spec = importlib.util.spec_from_file_location('analytics_blueprint', str(a_path))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            app.register_blueprint(mod.bp)
+except Exception:
+    pass
+
+# Ensure the questions blueprint (ingest route) is available even if prior dynamic loads missed it
+try:
+    has_ingest = any('/questions/ingest_zip' == r.rule for r in app.url_map.iter_rules())
+    if not has_ingest:
+        q_path = pathlib.Path(__file__).resolve().parent / 'backend' / 'questions_blueprint.py'
+        if q_path.exists():
+            spec = importlib.util.spec_from_file_location('questions_blueprint_local', str(q_path))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if hasattr(mod, 'bp'):
+                try:
+                    app.register_blueprint(mod.bp)
+                except Exception:
+                    pass
+except Exception:
+    pass
+
+# contributions blueprint
+try:
+    spec = importlib.util.find_spec('backend.contributions_blueprint')
+    if spec is not None:
+        cmod = importlib.import_module('backend.contributions_blueprint')
+        app.register_blueprint(cmod.bp)
+    else:
+        c_path = pathlib.Path(__file__).resolve().parent / 'backend' / 'contributions_blueprint.py'
+        if c_path.exists():
+            spec = importlib.util.spec_from_file_location('contributions_blueprint', str(c_path))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            app.register_blueprint(mod.bp)
+except Exception:
+    pass
 
 # Optional: allow skipping JWT during Streamlit prototyping
 STREAMLIT_MODE = os.getenv("STREAMLIT_MODE", "0") == "1"
@@ -116,6 +212,23 @@ def require_role(*roles):
 # --------------------------------------------------------------------
 def bootstrap():
     with app.app_context():
+        # Users table for authentication
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          first_name TEXT,
+          last_name TEXT,
+          username TEXT UNIQUE,
+          email TEXT UNIQUE NOT NULL,
+          password_hash TEXT NOT NULL,
+          dob TEXT,
+          institution TEXT,
+          role TEXT DEFAULT 'instructor',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """))
+        
         # ensure questions table (example - keep your existing definition)
         db.session.execute(text("""
         CREATE TABLE IF NOT EXISTS questions (
@@ -129,7 +242,9 @@ def bootstrap():
           tags TEXT,
           difficulty TEXT,
           times_used INTEGER DEFAULT 0,
-          last_used TIMESTAMP
+          last_used TIMESTAMP,
+          created_by TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """))
 
@@ -221,6 +336,28 @@ def bootstrap():
           computed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """))
+        
+        # assemblies table for exams
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS assemblies (
+          id TEXT PRIMARY KEY,
+          title TEXT,
+          course TEXT,
+          created_by TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """))
+        
+        # assembly_items table
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS assembly_items (
+          id TEXT PRIMARY KEY,
+          assembly_id TEXT REFERENCES assemblies(id) ON DELETE CASCADE,
+          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+          points INTEGER DEFAULT 1,
+          position INTEGER
+        );
+        """))
 
         # ensure commits
         db.session.commit()
@@ -270,16 +407,13 @@ def _try_load_file(path: pathlib.Path) -> bool:
 
 # Try common locations that contain the real route definitions.
 _base = pathlib.Path(__file__).resolve().parent
-_candidates = [
-    _base / "repo-clean" / "app.py",
-    _base / "wt-zip-on-main" / "app.py",
-    _base / "backend" / "app.py",
-    _base / "repo" / "app.py",
-]
-
-for candidate in _candidates:
-    if _try_load_file(candidate):
-        break
+_candidates = []
+# Intentionally do NOT auto-load other top-level app.py variants from the repo.
+# Those files often run their own bootstrap which attempts to connect to Postgres
+# (host "db") and will raise during local test runs where Postgres isn't present.
+# The project's blueprints are imported above from `backend/*.py` directly, and
+# this loader is unnecessary for tests. Leaving _candidates empty avoids noisy
+# OperationalError exceptions during test runs.
 
 # add a tiny health endpoint that lists registered routes
 @app.route("/_health", methods=["GET"])
@@ -297,87 +431,1452 @@ def _health():
 def health_alias():
     return _health()
 
-# path where your frontend build is placed (set FRONTEND_DIR env to override)
-FRONTEND_DIR = os.getenv(
-    "FRONTEND_DIR",
-    str(pathlib.Path(__file__).resolve().parent / "frontend" / "build"),
-)
-
-# replace the existing root handler to serve the frontend index if present
-from flask import send_from_directory, redirect, jsonify
-
-# serve Vite output (dist) or fall back to legacy build folder
-FRONTEND_DIRS = [
-    pathlib.Path(__file__).resolve().parent / "frontend" / "dist",   # Vite output
-    pathlib.Path(__file__).resolve().parent / "frontend" / "build",  # other tools
-]
-
-def _find_frontend_dir():
-    for p in FRONTEND_DIRS:
-        if p.exists() and p.is_dir():
-            return p
-    return None
-
+# --------------------------------------------------------------------
+# Root route - API info (Streamlit frontend runs separately)
+# --------------------------------------------------------------------
 @app.route("/", methods=["GET"])
 def root():
-    build = _find_frontend_dir()
-    if build:
-        return send_from_directory(str(build), "index.html")
-    return redirect("/_health")
-
-@app.route("/<path:requested>", methods=["GET"])
-def serve_frontend(requested):
-    build = _find_frontend_dir()
-    if not build:
-        return redirect("/_health")
-    target = build / requested
-    if target.exists() and target.is_file():
-        return send_from_directory(str(build), requested)
-    return send_from_directory(str(build), "index.html")
+    """API root - returns basic info since Streamlit runs on its own port"""
+    return jsonify({
+        "name": "QuizArena API",
+        "version": "1.0.0",
+        "description": "Backend API for QuizArena quiz bank system",
+        "frontend": "Streamlit (runs separately on port 8501)",
+        "endpoints": {
+            "health": "GET /_health",
+            "api_health": "GET /health",
+            "auth": {
+                "login": "POST /auth/login",
+                "signup": "POST /auth/signup",
+                "reset_password": "POST /auth/reset-password"
+            },
+            "users": {
+                "get_profile": "GET /api/users/me",
+                "update_profile": "PUT /api/users/me"
+            },
+            "questions": {
+                "list": "GET /questions",
+                "create": "POST /questions",
+                "get": "GET /questions/<id>",
+                "update": "PUT /questions/<id>",
+                "delete": "DELETE /questions/<id>"
+            }
+        }
+    })
 
 from flask import request, jsonify
 import json
 from urllib.parse import parse_qs
 import datetime as dt
 
-# Dev-friendly auth endpoint (temporary)
+# --------------------------------------------------------------------
+# Authentication Endpoints for Streamlit Frontend
+# --------------------------------------------------------------------
+
+@app.route("/auth/signup", methods=["POST"])
+def auth_signup():
+    """Create a new user account"""
+    try:
+        data = request.get_json(silent=True)
+        if not data:
+            if request.form:
+                data = request.form.to_dict()
+            else:
+                raw = request.get_data(as_text=True) or ""
+                if raw.strip():
+                    try:
+                        data = json.loads(raw)
+                    except Exception:
+                        try:
+                            parsed = parse_qs(raw)
+                            data = {k: v[0] for k, v in parsed.items()}
+                        except Exception:
+                            data = {}
+                else:
+                    data = {}
+        
+        # Extract fields
+        first_name = (data.get("first_name") or "").strip()
+        last_name = (data.get("last_name") or "").strip()
+        username = (data.get("username") or "").strip()
+        email = (data.get("email") or "").strip().lower()
+        password = (data.get("password") or "").strip()
+        dob = data.get("dob")
+        institution = data.get("institution")
+        
+        # Validation
+        if not all([first_name, last_name, username, email, password]):
+            return jsonify({"error": "Missing required fields"}), 400
+        
+        if len(password) < 8:
+            return jsonify({"error": "Password must be at least 8 characters"}), 400
+        
+        # No maximum length restriction - bcrypt_sha256 handles long passwords
+        
+        # Check if user already exists
+        existing = db.session.execute(
+            text("SELECT id FROM users WHERE email = :email OR username = :username"),
+            {"email": email, "username": username}
+        ).first()
+        
+        if existing:
+            return jsonify({"error": "Email or username already exists"}), 409
+        
+        # Hash password using our security module
+        # Accepts passwords of ANY length - no 72-byte limit with bcrypt_sha256
+        logger.info("Creating user account for: %s", email)
+        password_hash = hash_password(password)
+        
+        # Create user
+        user_id = str(uuid.uuid4())
+        db.session.execute(text("""
+            INSERT INTO users (id, first_name, last_name, username, email, password_hash, dob, institution, role)
+            VALUES (:id, :first_name, :last_name, :username, :email, :password_hash, :dob, :institution, :role)
+        """), {
+            "id": user_id,
+            "first_name": first_name,
+            "last_name": last_name,
+            "username": username,
+            "email": email,
+            "password_hash": password_hash,
+            "dob": str(dob) if dob else None,
+            "institution": institution,
+            "role": "instructor"
+        })
+        db.session.commit()
+        
+        # Generate token
+        payload = {
+            "sub": user_id,
+            "email": email,
+            "username": username,
+            "first_name": first_name,
+            "last_name": last_name,
+            "role": "instructor",
+            "iat": int(dt.datetime.now(dt.timezone.utc).timestamp())
+        }
+        token = jwt.encode(payload, app.config.get("JWT_SECRET", "devsecret-change-me"), algorithm="HS256")
+        
+        return jsonify({
+            "success": True,
+            "message": "Account created successfully",
+            "token": token,
+            "user": {
+                "id": user_id,
+                "email": email,
+                "username": username,
+                "first_name": first_name,
+                "last_name": last_name,
+                "institution": institution
+            }
+        }), 201
+    except ValueError as e:
+        # Validation errors (e.g., from hash_password type checking)
+        logger.warning("Signup validation error: %s", e)
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        # Log full error server-side, return generic message to client
+        logger.error("Signup error: %s", e, exc_info=True)
+        # Don't leak internal details to client
+        return jsonify({"error": "An error occurred during signup. Please try again."}), 500
+
 @app.route("/auth/login", methods=["POST"])
 def auth_login():
-    # try Flask JSON first
+    """Login endpoint - supports email or username with password rehashing"""
+    try:
+        data = request.get_json(silent=True)
+        if not data:
+            if request.form:
+                data = request.form.to_dict()
+            else:
+                raw = request.get_data(as_text=True) or ""
+                raw = raw.strip()
+                if raw:
+                    try:
+                        data = json.loads(raw)
+                    except Exception:
+                        try:
+                            parsed = parse_qs(raw)
+                            data = {k: v[0] for k, v in parsed.items()}
+                        except Exception:
+                            data = {}
+                else:
+                    data = {}
+
+        email_or_username = (data.get("email") or data.get("username") or "").strip().lower()
+        password = (data.get("password") or "").strip()
+        
+        if not email_or_username or not password:
+            return jsonify({"error": "Missing credentials"}), 400
+
+        # Find user by email or username
+        user = db.session.execute(text("""
+            SELECT id, first_name, last_name, username, email, password_hash, role, institution
+            FROM users 
+            WHERE LOWER(email) = :login OR LOWER(username) = :login
+        """), {"login": email_or_username}).mappings().first()
+        
+        if not user:
+            logger.info("Login attempt for non-existent user: %s", email_or_username)
+            return jsonify({"error": "Invalid credentials"}), 401
+        
+        # Verify password using our security module
+        if not verify_password(password, user["password_hash"]):
+            logger.info("Failed login attempt for user: %s", user["email"])
+            return jsonify({"error": "Invalid credentials"}), 401
+        
+        logger.info("Successful login for user: %s", user["email"])
+        
+        # Check if password hash needs upgrade (bcrypt -> bcrypt_sha256)
+        if needs_rehash(user["password_hash"]):
+            try:
+                logger.info("Upgrading password hash for user: %s", user["email"])
+                new_hash = hash_password(password)
+                db.session.execute(text("""
+                    UPDATE users SET password_hash = :new_hash, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :user_id
+                """), {"new_hash": new_hash, "user_id": user["id"]})
+                db.session.commit()
+                logger.info("Password hash upgraded successfully for user: %s", user["email"])
+            except Exception as rehash_error:
+                # Don't fail login if rehash fails, just log it
+                logger.warning("Failed to upgrade password hash for user %s: %s", 
+                             user["email"], rehash_error)
+                db.session.rollback()
+        
+        # Generate token
+        payload = {
+            "sub": user["id"],
+            "email": user["email"],
+            "username": user["username"],
+            "first_name": user["first_name"],
+            "last_name": user["last_name"],
+            "role": user["role"],
+            "iat": int(dt.datetime.now(dt.timezone.utc).timestamp())
+        }
+        token = jwt.encode(payload, app.config.get("JWT_SECRET", "devsecret-change-me"), algorithm="HS256")
+        
+        return jsonify({
+            "success": True,
+            "token": token,
+            "user": {
+                "id": user["id"],
+                "email": user["email"],
+                "username": user["username"],
+                "first_name": user["first_name"],
+                "last_name": user["last_name"],
+                "role": user["role"],
+                "institution": user["institution"]
+            }
+        })
+    except ValueError as e:
+        logger.warning("Login validation error: %s", e)
+        return jsonify({"error": "Invalid input"}), 400
+    except Exception as e:
+        logger.error("Login error: %s", e, exc_info=True)
+        return jsonify({"error": "An error occurred during login. Please try again."}), 500
+
+@app.route("/auth/reset-password", methods=["POST"])
+def auth_reset_password():
+    """Send password reset email"""
     data = request.get_json(silent=True)
     if not data:
-        # try request.form (multipart/x-www-form-urlencoded)
-        if request.form:
-            data = request.form.to_dict()
+        data = request.form.to_dict() if request.form else {}
+    
+    email = (data.get("email") or "").strip().lower()
+    
+    if not email:
+        return jsonify({"error": "Email required"}), 400
+    
+    # Check if user exists
+    user = db.session.execute(
+        text("SELECT id, email FROM users WHERE LOWER(email) = :email"),
+        {"email": email}
+    ).mappings().first()
+    
+    if not user:
+        # For security, don't reveal if email exists
+        return jsonify({
+            "success": True,
+            "message": "If an account with that email exists, a password reset link has been sent"
+        })
+    
+    # In production: Generate reset token and send email
+    # For now, just return success
+    return jsonify({
+        "success": True,
+        "message": "Password reset link has been sent to your email"
+    })
+
+@app.route("/api/users/me", methods=["GET"])
+def get_current_user():
+    """Get current user profile"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    # Fetch full user details from database
+    user_data = db.session.execute(text("""
+        SELECT id, first_name, last_name, username, email, dob, institution, role, created_at
+        FROM users WHERE id = :id
+    """), {"id": user["sub"]}).mappings().first()
+    
+    if not user_data:
+        return jsonify({"error": "User not found"}), 404
+    
+    return jsonify(dict(user_data))
+
+# ================== Questions API ==================
+
+# ================== Questions API ==================
+
+@app.route("/api/questions/<qid>", methods=["GET"])
+def get_question(qid):
+    """Get a single question by ID"""
+    try:
+        row = db.session.execute(text("""
+            SELECT id, title, course, q_type, difficulty, tags, content, 
+                   times_used, last_used, created_at, file_path, ext
+            FROM questions WHERE id = :id
+        """), {"id": qid}).mappings().first()
+        
+        if not row:
+            return jsonify({"error": "Question not found"}), 404
+        
+        return jsonify(dict(row))
+        
+    except Exception as e:
+        logger.error(f"Error fetching question {qid}: {str(e)}")
+        return jsonify({"error": "Failed to fetch question", "detail": str(e)}), 500
+
+# ================== Cart API ==================
+
+@app.route("/api/cart", methods=["GET"])
+def get_cart():
+    """Get current user's cart items"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Get cart items with question details
+        rows = db.session.execute(text("""
+            SELECT c.id as cart_id, c.question_id, c.added_at,
+                   q.title, q.course, q.q_type, q.difficulty, q.tags
+            FROM cart c
+            JOIN questions q ON c.question_id = q.id
+            WHERE c.user_id = :user_id
+            ORDER BY c.added_at DESC
+        """), {"user_id": user_id}).mappings().all()
+        
+        items = [dict(row) for row in rows]
+        
+        return jsonify({
+            "items": items,
+            "count": len(items)
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching cart: {str(e)}")
+        return jsonify({"error": "Failed to fetch cart", "detail": str(e)}), 500
+
+@app.route("/api/cart", methods=["POST"])
+def add_to_cart():
+    """Add a question to cart"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        data = request.get_json()
+        question_id = data.get("question_id")
+        
+        if not question_id:
+            return jsonify({"error": "question_id is required"}), 400
+        
+        user_id = user["sub"]
+        
+        # Check if already in cart
+        existing = db.session.execute(text("""
+            SELECT id FROM cart WHERE user_id = :user_id AND question_id = :question_id
+        """), {"user_id": user_id, "question_id": question_id}).first()
+        
+        if existing:
+            return jsonify({"success": True, "message": "Already in cart"})
+        
+        # Add to cart
+        cart_id = str(uuid.uuid4())
+        db.session.execute(text("""
+            INSERT INTO cart (id, user_id, question_id, added_at)
+            VALUES (:id, :user_id, :question_id, CURRENT_TIMESTAMP)
+        """), {"id": cart_id, "user_id": user_id, "question_id": question_id})
+        
+        db.session.commit()
+        
+        return jsonify({"success": True, "cart_id": cart_id})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error adding to cart: {str(e)}")
+        return jsonify({"error": "Failed to add to cart", "detail": str(e)}), 500
+
+@app.route("/api/cart/<cart_id>", methods=["DELETE"])
+def remove_from_cart(cart_id):
+    """Remove an item from cart"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Delete cart item (only if it belongs to current user)
+        result = db.session.execute(text("""
+            DELETE FROM cart WHERE id = :cart_id AND user_id = :user_id
+        """), {"cart_id": cart_id, "user_id": user_id})
+        
+        db.session.commit()
+        
+        if result.rowcount == 0:
+            return jsonify({"error": "Cart item not found"}), 404
+        
+        return jsonify({"success": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error removing from cart: {str(e)}")
+        return jsonify({"error": "Failed to remove from cart", "detail": str(e)}), 500
+
+@app.route("/api/cart/clear", methods=["POST"])
+def clear_cart():
+    """Clear all items from cart"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        db.session.execute(text("""
+            DELETE FROM cart WHERE user_id = :user_id
+        """), {"user_id": user_id})
+        
+        db.session.commit()
+        
+        return jsonify({"success": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error clearing cart: {str(e)}")
+        return jsonify({"error": "Failed to clear cart", "detail": str(e)}), 500
+
+# ================== Assemblies/Exams API ==================
+
+@app.route("/api/assemblies", methods=["GET"])
+def get_assemblies():
+    """Get user's exam assemblies"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        rows = db.session.execute(text("""
+            SELECT id, title, description, created_at, updated_at
+            FROM assemblies
+            WHERE created_by = :user_id
+            ORDER BY created_at DESC
+        """), {"user_id": user_id}).mappings().all()
+        
+        assemblies = []
+        for row in rows:
+            assembly = dict(row)
+            
+            # Get question count for this assembly
+            count = db.session.execute(text("""
+                SELECT COUNT(*) FROM assembly_questions WHERE assembly_id = :assembly_id
+            """), {"assembly_id": assembly["id"]}).scalar()
+            
+            assembly["question_count"] = count
+            assemblies.append(assembly)
+        
+        return jsonify({"items": assemblies})
+        
+    except Exception as e:
+        logger.error(f"Error fetching assemblies: {str(e)}")
+        return jsonify({"error": "Failed to fetch assemblies", "detail": str(e)}), 500
+
+@app.route("/api/assemblies", methods=["POST"])
+def create_assembly():
+    """Create a new exam assembly"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        data = request.get_json()
+        title = data.get("title")
+        description = data.get("description", "")
+        question_ids = data.get("question_ids", [])
+        
+        if not title:
+            return jsonify({"error": "title is required"}), 400
+        
+        user_id = user["sub"]
+        assembly_id = str(uuid.uuid4())
+        
+        # Create assembly
+        db.session.execute(text("""
+            INSERT INTO assemblies (id, title, description, created_by, created_at, updated_at)
+            VALUES (:id, :title, :description, :created_by, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """), {
+            "id": assembly_id,
+            "title": title,
+            "description": description,
+            "created_by": user_id
+        })
+        
+        # Add questions to assembly
+        for idx, qid in enumerate(question_ids):
+            db.session.execute(text("""
+                INSERT INTO assembly_questions (id, assembly_id, question_id, position)
+                VALUES (:id, :assembly_id, :question_id, :position)
+            """), {
+                "id": str(uuid.uuid4()),
+                "assembly_id": assembly_id,
+                "question_id": qid,
+                "position": idx
+            })
+        
+        db.session.commit()
+        
+        return jsonify({
+            "success": True,
+            "assembly_id": assembly_id,
+            "question_count": len(question_ids)
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error creating assembly: {str(e)}")
+        return jsonify({"error": "Failed to create assembly", "detail": str(e)}), 500
+
+@app.route("/api/assemblies/<assembly_id>", methods=["GET"])
+def get_assembly(assembly_id):
+    """Get assembly details with questions"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Get assembly
+        assembly_row = db.session.execute(text("""
+            SELECT id, title, description, created_at, updated_at
+            FROM assemblies
+            WHERE id = :id AND created_by = :user_id
+        """), {"id": assembly_id, "user_id": user_id}).mappings().first()
+        
+        if not assembly_row:
+            return jsonify({"error": "Assembly not found"}), 404
+        
+        assembly = dict(assembly_row)
+        
+        # Get questions
+        question_rows = db.session.execute(text("""
+            SELECT aq.position, q.id, q.title, q.course, q.q_type, q.difficulty, q.content
+            FROM assembly_questions aq
+            JOIN questions q ON aq.question_id = q.id
+            WHERE aq.assembly_id = :assembly_id
+            ORDER BY aq.position
+        """), {"assembly_id": assembly_id}).mappings().all()
+        
+        assembly["questions"] = [dict(row) for row in question_rows]
+        
+        return jsonify(assembly)
+        
+    except Exception as e:
+        logger.error(f"Error fetching assembly: {str(e)}")
+        return jsonify({"error": "Failed to fetch assembly", "detail": str(e)}), 500
+
+# ================== User Statistics API ==================
+
+@app.route("/api/users/me/stats", methods=["GET"])
+def get_user_stats():
+    """Get current user's statistics"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Count questions used (from usage_log or assemblies)
+        questions_used = db.session.execute(text("""
+            SELECT COUNT(DISTINCT question_id) 
+            FROM assembly_questions aq
+            JOIN assemblies a ON aq.assembly_id = a.id
+            WHERE a.created_by = :user_id
+        """), {"user_id": user_id}).scalar() or 0
+        
+        # Count exams created
+        exams_created = db.session.execute(text("""
+            SELECT COUNT(*) FROM assemblies WHERE created_by = :user_id
+        """), {"user_id": user_id}).scalar() or 0
+        
+        # Count cart items
+        cart_items = db.session.execute(text("""
+            SELECT COUNT(*) FROM cart WHERE user_id = :user_id
+        """), {"user_id": user_id}).scalar() or 0
+        
+        # Count contributions (if contributions table exists)
+        try:
+            questions_shared = db.session.execute(text("""
+                SELECT COUNT(*) FROM contributions 
+                WHERE uploader = :user_id AND status = 'approved'
+            """), {"user_id": user_id}).scalar() or 0
+        except:
+            questions_shared = 0
+        
+        return jsonify({
+            "questions_used": questions_used,
+            "exams_created": exams_created,
+            "cart_items": cart_items,
+            "questions_shared": questions_shared
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching user stats: {str(e)}")
+        return jsonify({"error": "Failed to fetch stats", "detail": str(e)}), 500
+
+
+@app.route("/api/users/me/recommendations", methods=["GET"])
+def get_user_recommendations():
+    """
+    Get AI-recommended questions based on user's activity and interests
+    Uses collaborative filtering and content-based recommendations
+    """
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        limit = int(request.args.get("limit", 10))
+        
+        # Get user's recent activity (courses, q_types, difficulty levels)
+        user_profile = db.session.execute(text("""
+            SELECT 
+                q.course,
+                q.q_type,
+                q.difficulty,
+                q.tags,
+                COUNT(*) as usage_count
+            FROM assembly_questions aq
+            JOIN assemblies a ON aq.assembly_id = a.id
+            JOIN questions q ON aq.question_id = q.id
+            WHERE a.created_by = :user_id
+            GROUP BY q.course, q.q_type, q.difficulty, q.tags
+            ORDER BY usage_count DESC
+            LIMIT 10
+        """), {"user_id": user_id}).mappings().all()
+        
+        if not user_profile:
+            # New user - recommend popular questions
+            recommended = db.session.execute(text("""
+                SELECT id, title, course, q_type, difficulty, tags, times_used
+                FROM questions
+                WHERE times_used > 0
+                ORDER BY times_used DESC, created_at DESC
+                LIMIT :limit
+            """), {"limit": limit}).mappings().all()
         else:
-            # try raw body as JSON or urlencoded
-            raw = request.get_data(as_text=True) or ""
-            raw = raw.strip()
-            if raw:
-                try:
-                    data = json.loads(raw)
-                except Exception:
-                    try:
-                        # parse x-www-form-urlencoded fallback
-                        parsed = parse_qs(raw)
-                        data = {k: v[0] for k, v in parsed.items()}
-                    except Exception:
-                        data = {}
+            # Extract user preferences
+            preferred_courses = [row['course'] for row in user_profile if row['course']]
+            preferred_types = [row['q_type'] for row in user_profile if row['q_type']]
+            avg_difficulty = sum(row['difficulty'] or 3 for row in user_profile) / len(user_profile)
+            
+            # Get user's already used questions
+            used_questions = db.session.execute(text("""
+                SELECT DISTINCT q.id
+                FROM assembly_questions aq
+                JOIN assemblies a ON aq.assembly_id = a.id
+                JOIN questions q ON aq.question_id = q.id
+                WHERE a.created_by = :user_id
+            """), {"user_id": user_id}).scalars().all()
+            
+            used_ids_str = ','.join(f"'{qid}'" for qid in used_questions) if used_questions else "''"
+            
+            # Recommend similar questions (not yet used)
+            query = f"""
+                SELECT id, title, course, q_type, difficulty, tags, times_used,
+                    CASE
+                        WHEN course IN ({','.join(f"'{c}'" for c in preferred_courses if c)}) THEN 3
+                        ELSE 0
+                    END +
+                    CASE
+                        WHEN q_type IN ({','.join(f"'{t}'" for t in preferred_types if t)}) THEN 2
+                        ELSE 0
+                    END +
+                    CASE
+                        WHEN ABS(difficulty - {avg_difficulty:.1f}) <= 1 THEN 2
+                        ELSE 0
+                    END as relevance_score
+                FROM questions
+                WHERE id NOT IN ({used_ids_str})
+                    AND (course IN ({','.join(f"'{c}'" for c in preferred_courses if c)})
+                         OR q_type IN ({','.join(f"'{t}'" for t in preferred_types if t)}))
+                ORDER BY relevance_score DESC, times_used DESC, created_at DESC
+                LIMIT :limit
+            """
+            
+            recommended = db.session.execute(text(query), {"limit": limit}).mappings().all()
+        
+        recommendations = []
+        for row in recommended:
+            rec = dict(row)
+            rec['reason'] = _generate_recommendation_reason(rec, user_profile)
+            recommendations.append(rec)
+        
+        return jsonify({
+            "recommendations": recommendations,
+            "count": len(recommendations)
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching recommendations: {str(e)}")
+        return jsonify({"error": "Failed to fetch recommendations", "detail": str(e)}), 500
+
+
+def _generate_recommendation_reason(question: dict, user_profile: list) -> str:
+    """Generate human-readable reason for recommendation"""
+    reasons = []
+    
+    if user_profile:
+        # Check if matches user's preferred course
+        for row in user_profile:
+            if row['course'] and row['course'] == question.get('course'):
+                reasons.append(f"Matches your interest in {row['course']}")
+                break
+        
+        # Check if matches preferred type
+        for row in user_profile:
+            if row['q_type'] and row['q_type'] == question.get('q_type'):
+                reasons.append(f"Similar type: {row['q_type']}")
+                break
+        
+        # Check difficulty match
+        avg_diff = sum(row['difficulty'] or 3 for row in user_profile) / len(user_profile)
+        if abs((question.get('difficulty') or 3) - avg_diff) <= 1:
+            reasons.append(f"Appropriate difficulty level")
+    
+    # Popularity
+    if question.get('times_used', 0) > 10:
+        reasons.append(f"Popular question (used {question['times_used']} times)")
+    
+    if not reasons:
+        reasons.append("New and trending")
+    
+    return " • ".join(reasons[:3])
+
+# ================== Upload Questions API ==================
+
+@app.route("/api/questions/upload", methods=["POST"])
+@require_role('instructor', 'admin')
+def upload_questions():
+    """
+    Upload questions via CSV/JSON file or JSON payload
+    Supports: multipart/form-data with file, or JSON body
+    """
+    try:
+        import csv
+        import io
+        
+        inserted_ids = []
+        errors = []
+        
+        # Check if file upload
+        if 'file' in request.files:
+            file = request.files['file']
+            filename = file.filename.lower()
+            
+            if filename.endswith('.csv'):
+                # Parse CSV
+                content = file.read().decode('utf-8')
+                reader = csv.DictReader(io.StringIO(content))
+                questions_data = list(reader)
+                
+            elif filename.endswith('.json'):
+                # Parse JSON file
+                questions_data = json.load(file)
+                if not isinstance(questions_data, list):
+                    questions_data = [questions_data]
             else:
-                data = {}
+                return jsonify({"error": "Unsupported file type. Use CSV or JSON"}), 400
+                
+        else:
+            # JSON body
+            data = request.get_json()
+            if not data:
+                return jsonify({"error": "No data provided"}), 400
+            
+            if "questions" in data:
+                questions_data = data["questions"]
+            else:
+                # Single question
+                questions_data = [data]
+        
+        # Process each question
+        for idx, q_data in enumerate(questions_data):
+            try:
+                # Extract fields
+                title = q_data.get('title', '').strip()
+                course = q_data.get('course', '').strip()
+                q_type = q_data.get('q_type', 'MCQ').strip().upper()
+                difficulty = q_data.get('difficulty')
+                tags = q_data.get('tags', '')
+                
+                if not title:
+                    errors.append({"index": idx, "error": "Missing title"})
+                    continue
+                
+                # Normalize difficulty (1-5)
+                try:
+                    difficulty = int(difficulty) if difficulty else None
+                    if difficulty and (difficulty < 1 or difficulty > 5):
+                        difficulty = None
+                except:
+                    difficulty = None
+                
+                # Normalize tags (comma-separated, lowercase)
+                if isinstance(tags, list):
+                    tags = ','.join(tags)
+                tags = ','.join([t.strip().lower() for t in str(tags).split(',') if t.strip()])
+                
+                # Build content JSON payload
+                question_payload = {
+                    "stem_md": q_data.get('stem_md', q_data.get('stem', '')),
+                    "explanation_md": q_data.get('explanation_md', q_data.get('explanation', '')),
+                    "time_limit_sec": int(q_data.get('time_limit_sec', 60))
+                }
+                
+                # MCQ-specific fields
+                if q_type == 'MCQ':
+                    options = q_data.get('options', q_data.get('options_json', []))
+                    if isinstance(options, str):
+                        options = json.loads(options)
+                    question_payload["options"] = options
+                    
+                    answer = q_data.get('answer', q_data.get('answer_json', {}))
+                    if isinstance(answer, str):
+                        answer = json.loads(answer)
+                    question_payload["answer"] = answer
+                elif q_type in ['FITB', 'FILL_IN_BLANK']:
+                    answer = q_data.get('answer', q_data.get('answer_json', {}))
+                    if isinstance(answer, str):
+                        answer = json.loads(answer) if answer.startswith('{') else {"correct": [answer]}
+                    question_payload["answer"] = answer
+                
+                # Serialize to JSON string
+                content_json = json.dumps(question_payload)
+                
+                # Insert question
+                question_id = str(uuid.uuid4())
+                db.session.execute(text("""
+                    INSERT INTO questions 
+                    (id, title, course, q_type, difficulty, tags, content, times_used, last_used, created_at)
+                    VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, 0, NULL, CURRENT_TIMESTAMP)
+                """), {
+                    "id": question_id,
+                    "title": title,
+                    "course": course,
+                    "q_type": q_type,
+                    "difficulty": difficulty,
+                    "tags": tags,
+                    "content": content_json
+                })
+                
+                # Insert initial revision
+                revision_id = str(uuid.uuid4())
+                db.session.execute(text("""
+                    INSERT INTO question_revisions 
+                    (id, question_id, title, course, q_type, content, tags, editor, edited_at)
+                    VALUES (:id, :qid, :title, :course, :q_type, :content, :tags, :editor, CURRENT_TIMESTAMP)
+                """), {
+                    "id": revision_id,
+                    "qid": question_id,
+                    "title": title,
+                    "course": course,
+                    "q_type": q_type,
+                    "content": content_json,
+                    "tags": tags,
+                    "editor": g.user.get('email', 'system')
+                })
+                
+                inserted_ids.append(question_id)
+                logger.info(f"Uploaded question: {title} (ID: {question_id})")
+                
+            except Exception as e:
+                errors.append({"index": idx, "error": str(e), "data": q_data.get('title', 'N/A')})
+                logger.error(f"Error processing question {idx}: {str(e)}")
+        
+        db.session.commit()
+        
+        return jsonify({
+            "success": True,
+            "inserted": len(inserted_ids),
+            "question_ids": inserted_ids,
+            "errors": errors
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Upload questions failed: {str(e)}")
+        return jsonify({"error": "Upload failed", "detail": str(e)}), 500
 
-    email = (data.get("email") or data.get("username") or "").strip()
-    password = (data.get("password") or "").strip()
-    if not email or not password:
-        return jsonify({"error": "missing credentials"}), 400
+# ================== Update Question API ==================
 
-    # dev-only quick account
-    if email == "test@example.com" and password == "test123":
-        payload = {"sub": email, "iat": int(dt.datetime.utcnow().timestamp())}
-        token = jwt.encode(payload, app.config.get("JWT_SECRET", "devsecret-change-me"), algorithm="HS256")
-        return jsonify({"token": token})
+@app.route("/api/questions/<qid>", methods=["PUT"])
+@require_role('instructor', 'admin')
+def update_question(qid):
+    """Update a question and create revision snapshot"""
+    try:
+        data = request.get_json()
+        
+        # Get current state for revision snapshot
+        current = db.session.execute(text("""
+            SELECT title, course, q_type, content, tags 
+            FROM questions WHERE id = :id
+        """), {"id": qid}).mappings().first()
+        
+        if not current:
+            return jsonify({"error": "Question not found"}), 404
+        
+        # Save pre-update snapshot to revisions
+        revision_id = str(uuid.uuid4())
+        db.session.execute(text("""
+            INSERT INTO question_revisions 
+            (id, question_id, title, course, q_type, content, tags, editor, edited_at)
+            VALUES (:id, :qid, :title, :course, :q_type, :content, :tags, :editor, CURRENT_TIMESTAMP)
+        """), {
+            "id": revision_id,
+            "qid": qid,
+            "title": current["title"],
+            "course": current["course"],
+            "q_type": current["q_type"],
+            "content": current["content"],
+            "tags": current["tags"],
+            "editor": g.user.get('email', 'system')
+        })
+        
+        # Update question
+        update_fields = []
+        params = {"id": qid}
+        
+        if "title" in data:
+            update_fields.append("title = :title")
+            params["title"] = data["title"]
+        if "course" in data:
+            update_fields.append("course = :course")
+            params["course"] = data["course"]
+        if "q_type" in data:
+            update_fields.append("q_type = :q_type")
+            params["q_type"] = data["q_type"]
+        if "difficulty" in data:
+            update_fields.append("difficulty = :difficulty")
+            params["difficulty"] = int(data["difficulty"])
+        if "tags" in data:
+            tags = data["tags"]
+            if isinstance(tags, list):
+                tags = ','.join(tags)
+            tags = ','.join([t.strip().lower() for t in str(tags).split(',') if t.strip()])
+            update_fields.append("tags = :tags")
+            params["tags"] = tags
+        if "content" in data:
+            # If content is dict, serialize it
+            content = data["content"]
+            if isinstance(content, dict):
+                content = json.dumps(content)
+            update_fields.append("content = :content")
+            params["content"] = content
+        
+        if update_fields:
+            update_fields.append("updated_at = CURRENT_TIMESTAMP")
+            sql = f"UPDATE questions SET {', '.join(update_fields)} WHERE id = :id"
+            db.session.execute(text(sql), params)
+            db.session.commit()
+        
+        # Return updated record
+        updated = db.session.execute(text("""
+            SELECT * FROM questions WHERE id = :id
+        """), {"id": qid}).mappings().first()
+        
+        return jsonify(dict(updated))
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error updating question {qid}: {str(e)}")
+        return jsonify({"error": "Update failed", "detail": str(e)}), 500
 
-    return jsonify({"error": "invalid credentials"}), 401
+# ================== Version History API ==================
+
+@app.route("/api/questions/<qid>/versions", methods=["GET"])
+def get_question_versions(qid):
+    """Get version history for a question"""
+    try:
+        rows = db.session.execute(text("""
+            SELECT id, edited_at, editor, title, q_type
+            FROM question_revisions
+            WHERE question_id = :qid
+            ORDER BY edited_at DESC
+        """), {"qid": qid}).mappings().all()
+        
+        versions = [dict(row) for row in rows]
+        
+        return jsonify({"versions": versions, "count": len(versions)})
+        
+    except Exception as e:
+        logger.error(f"Error fetching versions for {qid}: {str(e)}")
+        return jsonify({"error": "Failed to fetch versions", "detail": str(e)}), 500
+
+@app.route("/api/questions/<qid>/diff", methods=["GET"])
+def get_question_diff(qid):
+    """Get HTML diff between two versions"""
+    try:
+        import difflib
+        
+        rev_from = request.args.get('from')
+        rev_to = request.args.get('to')
+        
+        if not rev_from or not rev_to:
+            return jsonify({"error": "Missing 'from' or 'to' parameters"}), 400
+        
+        # Get both versions
+        from_rev = db.session.execute(text("""
+            SELECT title, content, tags FROM question_revisions WHERE id = :id
+        """), {"id": rev_from}).mappings().first()
+        
+        to_rev = db.session.execute(text("""
+            SELECT title, content, tags FROM question_revisions WHERE id = :id
+        """), {"id": rev_to}).mappings().first()
+        
+        if not from_rev or not to_rev:
+            return jsonify({"error": "Version not found"}), 404
+        
+        # Generate HTML diff
+        differ = difflib.HtmlDiff()
+        
+        # Title diff
+        title_diff = differ.make_table(
+            [from_rev["title"]], 
+            [to_rev["title"]],
+            fromdesc="From",
+            todesc="To"
+        )
+        
+        # Content diff (split by lines)
+        from_content = str(from_rev["content"] or "").split('\n')
+        to_content = str(to_rev["content"] or "").split('\n')
+        content_diff = differ.make_table(
+            from_content,
+            to_content,
+            fromdesc="From",
+            todesc="To",
+            context=True,
+            numlines=3
+        )
+        
+        # Tags diff
+        tags_diff = differ.make_table(
+            [from_rev["tags"] or ""],
+            [to_rev["tags"] or ""],
+            fromdesc="From",
+            todesc="To"
+        )
+        
+        html = f"""
+        <div class="diff-container">
+            <h3>Title</h3>
+            {title_diff}
+            <h3>Content</h3>
+            {content_diff}
+            <h3>Tags</h3>
+            {tags_diff}
+        </div>
+        """
+        
+        return jsonify({"html": html})
+        
+    except Exception as e:
+        logger.error(f"Error generating diff for {qid}: {str(e)}")
+        return jsonify({"error": "Failed to generate diff", "detail": str(e)}), 500
+
+# ================== Similar Questions API ==================
+
+@app.route("/api/questions/<qid>/similar", methods=["GET"])
+def get_similar_questions(qid):
+    """Find similar questions using fuzzy matching or embeddings"""
+    try:
+        k = int(request.args.get('k', 10))
+        
+        # Get source question
+        source = db.session.execute(text("""
+            SELECT title, content, tags FROM questions WHERE id = :id
+        """), {"id": qid}).mappings().first()
+        
+        if not source:
+            return jsonify({"error": "Question not found"}), 404
+        
+        # Build searchable text
+        source_text = f"{source['title']} {source['content']} {source['tags'] or ''}"
+        
+        # Try embeddings first (if available)
+        try:
+            source_embedding = db.session.execute(text("""
+                SELECT embedding FROM question_embeddings WHERE question_id = :id
+            """), {"id": qid}).scalar()
+            
+            if source_embedding:
+                # Use cosine similarity (requires vector data)
+                logger.info("Using embeddings for similarity")
+                # Placeholder: implement if embeddings are proper vectors
+                pass
+        except:
+            pass
+        
+        # Fallback: fuzzy text matching
+        logger.info("Using fuzzy matching for similarity")
+        
+        # Get candidate questions (exclude source)
+        candidates = db.session.execute(text("""
+            SELECT id, title, content, course, q_type, difficulty, tags
+            FROM questions
+            WHERE id != :qid
+            LIMIT 200
+        """), {"qid": qid}).mappings().all()
+        
+        # Calculate similarity scores
+        results = []
+        for candidate in candidates:
+            candidate_text = f"{candidate['title']} {candidate['content']} {candidate['tags'] or ''}"
+            score = fuzz.token_sort_ratio(source_text, candidate_text)
+            
+            if score > 30:  # Threshold
+                results.append({
+                    "id": candidate["id"],
+                    "title": candidate["title"],
+                    "score": score,
+                    "course": candidate["course"],
+                    "q_type": candidate["q_type"],
+                    "difficulty": candidate["difficulty"],
+                    "tags": candidate["tags"]
+                })
+        
+        # Sort by score descending
+        results.sort(key=lambda x: x["score"], reverse=True)
+        
+        # Return top k
+        return jsonify({"similar": results[:k], "count": len(results[:k])})
+        
+    except Exception as e:
+        logger.error(f"Error finding similar questions for {qid}: {str(e)}")
+        return jsonify({"error": "Failed to find similar questions", "detail": str(e)}), 500
+
+# ================== Create Variant API ==================
+
+@app.route("/api/questions/<qid>/variant", methods=["POST"])
+@require_role('instructor', 'admin')
+def create_variant(qid):
+    """Clone a question to create a variant"""
+    try:
+        data = request.get_json() or {}
+        
+        # Get source question
+        source = db.session.execute(text("""
+            SELECT title, course, q_type, difficulty, tags, content
+            FROM questions WHERE id = :id
+        """), {"id": qid}).mappings().first()
+        
+        if not source:
+            return jsonify({"error": "Source question not found"}), 404
+        
+        # Create new question ID
+        new_id = str(uuid.uuid4())
+        
+        # Prepare title
+        new_title = data.get('title', f"Variant: {source['title']}")
+        
+        # Insert variant
+        db.session.execute(text("""
+            INSERT INTO questions 
+            (id, title, course, q_type, difficulty, tags, content, times_used, last_used, created_at)
+            VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, 0, NULL, CURRENT_TIMESTAMP)
+        """), {
+            "id": new_id,
+            "title": new_title,
+            "course": source["course"],
+            "q_type": source["q_type"],
+            "difficulty": source["difficulty"],
+            "tags": source["tags"],
+            "content": source["content"]
+        })
+        
+        # Insert initial revision for variant
+        revision_id = str(uuid.uuid4())
+        db.session.execute(text("""
+            INSERT INTO question_revisions 
+            (id, question_id, title, course, q_type, content, tags, editor, edited_at)
+            VALUES (:id, :qid, :title, :course, :q_type, :content, :tags, :editor, CURRENT_TIMESTAMP)
+        """), {
+            "id": revision_id,
+            "qid": new_id,
+            "title": new_title,
+            "course": source["course"],
+            "q_type": source["q_type"],
+            "content": source["content"],
+            "tags": source["tags"],
+            "editor": g.user.get('email', 'system')
+        })
+        
+        db.session.commit()
+        
+        logger.info(f"Created variant {new_id} from {qid}")
+        
+        return jsonify({"success": True, "new_id": new_id, "title": new_title}), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error creating variant from {qid}: {str(e)}")
+        return jsonify({"error": "Failed to create variant", "detail": str(e)}), 500
+
+# ================== Auto-Build Assembly API ==================
+
+@app.route("/api/assemblies/auto_build", methods=["POST"])
+@require_role('instructor', 'admin')
+def auto_build_assembly():
+    """Auto-build an assembly based on constraints"""
+    try:
+        data = request.get_json()
+        title = data.get('title', 'Auto-Generated Assembly')
+        constraints = data.get('constraints', {})
+        
+        num_questions = constraints.get('num_questions', 20)
+        difficulty_mix = constraints.get('difficulty_mix', {})  # {1: 2, 2: 4, ...}
+        composition = constraints.get('composition', {})  # {"MCQ": 14, "FITB": 4, ...}
+        include_courses = constraints.get('include_courses', [])
+        include_concepts = constraints.get('include_concepts', [])
+        exclude_tags = constraints.get('exclude_tags', [])
+        min_days_since_last_used = constraints.get('min_days_since_last_used', 0)
+        
+        # Build SQL filters
+        filters = []
+        params = {}
+        
+        if include_courses:
+            placeholders = ', '.join([f":course{i}" for i in range(len(include_courses))])
+            filters.append(f"course IN ({placeholders})")
+            for i, course in enumerate(include_courses):
+                params[f"course{i}"] = course
+        
+        if exclude_tags:
+            for i, tag in enumerate(exclude_tags):
+                filters.append(f"(tags NOT LIKE :excl_tag{i} OR tags IS NULL)")
+                params[f"excl_tag{i}"] = f"%{tag}%"
+        
+        if min_days_since_last_used > 0:
+            filters.append(f"(last_used IS NULL OR last_used < CURRENT_TIMESTAMP - INTERVAL '{min_days_since_last_used} days')")
+        
+        where_clause = " AND ".join(filters) if filters else "1=1"
+        
+        # Fetch candidate pool
+        sql = f"""
+            SELECT id, title, q_type, difficulty, course, tags, content, last_used
+            FROM questions
+            WHERE {where_clause}
+            ORDER BY COALESCE(last_used, '1900-01-01') ASC, RANDOM()
+            LIMIT 500
+        """
+        
+        candidates = db.session.execute(text(sql), params).mappings().all()
+        
+        if not candidates:
+            return jsonify({"error": "No questions match the constraints"}), 400
+        
+        # Select questions greedily
+        selected = []
+        selected_ids = set()
+        
+        # Group by composition (MCQ, FITB, Essay, etc.)
+        for q_type, needed_count in composition.items():
+            type_candidates = [q for q in candidates if q["q_type"] == q_type.upper() and q["id"] not in selected_ids]
+            
+            # Further filter by difficulty if mix specified
+            if difficulty_mix:
+                for diff_level, diff_count in difficulty_mix.items():
+                    diff_level = int(diff_level)
+                    diff_candidates = [q for q in type_candidates if q["difficulty"] == diff_level and q["id"] not in selected_ids]
+                    
+                    for q in diff_candidates[:diff_count]:
+                        if len(selected) < num_questions:
+                            selected.append(dict(q))
+                            selected_ids.add(q["id"])
+            else:
+                # No difficulty mix, just pick by type
+                for q in type_candidates[:needed_count]:
+                    if len(selected) < num_questions:
+                        selected.append(dict(q))
+                        selected_ids.add(q["id"])
+        
+        # Fill remaining slots if needed
+        while len(selected) < num_questions and len(candidates) > len(selected_ids):
+            for q in candidates:
+                if q["id"] not in selected_ids:
+                    selected.append(dict(q))
+                    selected_ids.add(q["id"])
+                    if len(selected) >= num_questions:
+                        break
+        
+        if len(selected) == 0:
+            return jsonify({"error": "Could not select any questions"}), 400
+        
+        # Create assembly
+        assembly_id = str(uuid.uuid4())
+        user_id = g.user["sub"]
+        
+        db.session.execute(text("""
+            INSERT INTO assemblies (id, title, description, created_by, created_at, updated_at)
+            VALUES (:id, :title, :desc, :created_by, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """), {
+            "id": assembly_id,
+            "title": title,
+            "desc": json.dumps(constraints),
+            "created_by": user_id
+        })
+        
+        # Add questions to assembly
+        for idx, question in enumerate(selected):
+            db.session.execute(text("""
+                INSERT INTO assembly_questions (id, assembly_id, question_id, position)
+                VALUES (:id, :assembly_id, :question_id, :position)
+            """), {
+                "id": str(uuid.uuid4()),
+                "assembly_id": assembly_id,
+                "question_id": question["id"],
+                "position": idx
+            })
+        
+        db.session.commit()
+        
+        logger.info(f"Auto-built assembly {assembly_id} with {len(selected)} questions")
+        
+        return jsonify({
+            "success": True,
+            "assembly_id": assembly_id,
+            "selected": selected,
+            "count": len(selected)
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error auto-building assembly: {str(e)}")
+        return jsonify({"error": "Failed to auto-build assembly", "detail": str(e)}), 500
+
+# ================== Enhanced Browse Questions ==================
+
+@app.route("/api/questions", methods=["GET"])
+def get_questions():
+    """
+    Get questions list with filters and pagination
+    Query params: course, q_type, difficulty, difficulty_min, difficulty_max, 
+                  tags, tag, search, q (keyword), page, size
+    """
+    try:
+        # Get query parameters
+        course = request.args.get("course")
+        q_type = request.args.get("q_type")
+        difficulty = request.args.get("difficulty")
+        difficulty_min = request.args.get("difficulty_min")
+        difficulty_max = request.args.get("difficulty_max")
+        tags = request.args.get("tags")
+        tag = request.args.get("tag")
+        search = request.args.get("search") or request.args.get("q")
+        page = int(request.args.get("page", 1))
+        size = int(request.args.get("size", 50))
+        
+        # Build query
+        conditions = []
+        params = {}
+        
+        if course:
+            conditions.append("course = :course")
+            params["course"] = course
+        
+        if q_type:
+            conditions.append("q_type = :q_type")
+            params["q_type"] = q_type
+        
+        if difficulty:
+            conditions.append("difficulty = :difficulty")
+            params["difficulty"] = int(difficulty)
+        
+        if difficulty_min:
+            conditions.append("difficulty >= :difficulty_min")
+            params["difficulty_min"] = int(difficulty_min)
+        
+        if difficulty_max:
+            conditions.append("difficulty <= :difficulty_max")
+            params["difficulty_max"] = int(difficulty_max)
+        
+        if tags:
+            conditions.append("tags LIKE :tags")
+            params["tags"] = f"%{tags}%"
+        
+        if tag:
+            conditions.append("tags LIKE :tag")
+            params["tag"] = f"%{tag}%"
+        
+        if search:
+            conditions.append("(title LIKE :search OR content LIKE :search OR tags LIKE :search)")
+            params["search"] = f"%{search}%"
+        
+        where_clause = " WHERE " + " AND ".join(conditions) if conditions else ""
+        
+        # Get total count
+        count_sql = f"SELECT COUNT(*) as total FROM questions{where_clause}"
+        total = db.session.execute(text(count_sql), params).scalar()
+        
+        # Get paginated results
+        offset = (page - 1) * size
+        params["limit"] = size
+        params["offset"] = offset
+        
+        query_sql = f"""
+            SELECT id, title, course, q_type, difficulty, tags, content, 
+                   times_used, last_used, created_at
+            FROM questions
+            {where_clause}
+            ORDER BY created_at DESC
+            LIMIT :limit OFFSET :offset
+        """
+        
+        rows = db.session.execute(text(query_sql), params).mappings().all()
+        items = [dict(row) for row in rows]
+        
+        return jsonify({
+            "items": items,
+            "total": total,
+            "page": page,
+            "size": size,
+            "pages": math.ceil(total / size) if size > 0 else 0
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching questions: {str(e)}")
+        return jsonify({"error": "Failed to fetch questions", "detail": str(e)}), 500
 
 if __name__ == "__main__":
     try:

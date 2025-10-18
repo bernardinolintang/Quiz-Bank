@@ -233,6 +233,31 @@ def main():
                     print(f"⚠️  {err}")
                     errors += 1
 
+                # For PDFs, try to generate a LaTeX representation and save as a sidecar file.
+                latex_text = None
+                try:
+                    if os.path.splitext(fname)[1].lower() == '.pdf':
+                        try:
+                            from scripts.pdf_to_latex import convert_pdf_to_latex
+                            latex_text = convert_pdf_to_latex(file_path)
+                            if latex_text:
+                                sidecar = file_path + '.latex.txt'
+                                try:
+                                    with open(sidecar, 'w', encoding='utf8') as sf:
+                                        sf.write(latex_text)
+                                except Exception:
+                                    pass
+                                # if we didn't extract text content, use latex as content; otherwise append
+                                if not content:
+                                    content = latex_text
+                                else:
+                                    content = content + '\n\n[LaTeX]\n' + latex_text
+                        except Exception:
+                            # best-effort only, don't fail the whole ingest
+                            pass
+                except Exception:
+                    pass
+
                 rec = {
                     "id": str(uuid.uuid4()),
                     "title": title,

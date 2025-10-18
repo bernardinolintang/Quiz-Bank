@@ -16,7 +16,10 @@ export default function Login(){
       const data = res?.data || res || {}
       const tok = data?.token || data?.access_token || data?.accessToken || data?.access?.token
       if(tok){
+        // store token under 'jwt' key used by client
         localStorage.setItem('jwt', tok)
+        // also store user email for uploader defaults
+        localStorage.setItem('user_email', email)
         // keep zustand store in sync if present
         try{ const mod = await import('../lib/useAuth'); mod.default.getState?.().setToken(tok) }catch(e){}
         window.location.href = '/'

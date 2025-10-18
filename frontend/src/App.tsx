@@ -11,6 +11,7 @@ import Profile from './pages/Profile'
 import Navbar from './components/Navbar'
 import Sidebar from './components/Sidebar'
 import Upload from './pages/Upload'
+import Contributions from './pages/Contributions'
 
 export default function App(){
   const Layout = ({children}:{children:React.ReactNode}) => (
@@ -32,6 +33,7 @@ export default function App(){
       <Route path="/assemblies" element={<ProtectedRoute><Layout><Assemblies/></Layout></ProtectedRoute>} />
       <Route path="/performance" element={<ProtectedRoute><Layout><Performance/></Layout></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Layout><Profile/></Layout></ProtectedRoute>} />
+      <Route path="/contributions" element={<ProtectedRoute><Layout><Contributions/></Layout></ProtectedRoute>} />
     </Routes>
   )
 }
