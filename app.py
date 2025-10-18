@@ -326,6 +326,16 @@ def bootstrap():
           computed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """))
+
+        # cart table
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS cart (
+          id TEXT PRIMARY KEY,
+          user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+          added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """))
         
         # assemblies table for exams
         db.session.execute(text("""

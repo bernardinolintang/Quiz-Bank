@@ -36,6 +36,16 @@ services:
       timeout: 3s
       retries: 5
     command: bash -lc "pip install -r requirements.txt --no-cache-dir || true && python -u app.py"
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+    environment:
+      - API_BASE_URL=http://backend:8000 
+    command: streamlit run Home.py --server.address 0.0.0.0 --server.port 8501
 
 volumes:
   db_data:

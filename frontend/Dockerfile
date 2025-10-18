@@ -1,11 +1,11 @@
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm ci --silent
-COPY . .
-RUN npm run build
+FROM python:3.10-slim
 
-FROM nginx:stable-alpine
-COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
-CMD ["/usr/sbin/nginx","-g","daemon off;"]
+WORKDIR /app
+COPY . /app
+
+# Install requirements (add requirements.txt in frontend folder)
+RUN pip install --no-cache-dir -r requirements.txt
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]
