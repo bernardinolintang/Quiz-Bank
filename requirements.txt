@@ -9,6 +9,8 @@ passlib[bcrypt]>=1.7.4
 bcrypt>=4.0.0
 lxml
 flask-cors
+Flask-Migrate
+psycopg2-binary
 pytest>=7.0.0
 
 # Multi-format file processing

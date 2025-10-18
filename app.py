@@ -52,7 +52,7 @@ app = Flask(__name__)
 
 _base_dir = pathlib.Path(__file__).resolve().parent
 # Use PostgreSQL for this project
-default_db = "postgresql://postgres:postgres@localhost:5432/quizbank"
+default_db = "postgresql://postgres:postgres@db:5432/postgres"
 app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", default_db)
 
 # Ensure a repo-local temporary upload dir is configured and exists. This
@@ -316,16 +316,6 @@ def bootstrap():
         );
         """))
 
-        # usage_log (use CURRENT_TIMESTAMP)
-        db.session.execute(text("""
-        CREATE TABLE IF NOT EXISTS usage_log (
-          id TEXT PRIMARY KEY,
-          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
-          assembly_id TEXT REFERENCES assemblies(id) ON DELETE CASCADE,
-          used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          used_by TEXT
-        );
-        """))
 
         # question_embeddings table (portable)
         db.session.execute(text("""
@@ -356,6 +346,17 @@ def bootstrap():
           question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
           points INTEGER DEFAULT 1,
           position INTEGER
+        );
+        """))
+
+         # usage_log (use CURRENT_TIMESTAMP)
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS usage_log (
+          id TEXT PRIMARY KEY,
+          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+          assembly_id TEXT REFERENCES assemblies(id) ON DELETE CASCADE,
+          used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          used_by TEXT
         );
         """))
 

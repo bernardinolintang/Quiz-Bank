@@ -24,6 +24,10 @@ services:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/postgres
       - JWT_SECRET=please-change-me
       - STREAMLIT_MODE=1
+      - DB_HOST=db
+      - DB_NAME=postgres
+      - DB_USER=postgres
+      - DB_PASS=postgres
     ports:
       - "8000:8000"
     healthcheck:
