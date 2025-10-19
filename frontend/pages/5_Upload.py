@@ -159,8 +159,7 @@ with col_right:
         
         # MCQ-specific fields
         if q_type == "MCQ":
-            st.write("**MCQ Options:**")
-            num_options = st.number_input("Number of options", min_value=2, max_value=10, value=4)
+            num_options = st.number_input("MCQ : Number of options", min_value=2, max_value=10, value=4)
             
             options = []
             correct_answers = []
@@ -179,7 +178,8 @@ with col_right:
                     options.append({"label": label, "text_md": option_text})
                     if is_correct:
                         correct_answers.append(label)
-        
+            st.write("* \\* ✓ : correct option")
+
         explanation = st.text_area("Explanation (Markdown)", placeholder="Explain the correct answer...", height=80)
         time_limit = st.number_input("Time Limit (seconds)", min_value=30, max_value=3600, value=60, step=30)
         

@@ -56,6 +56,8 @@ services:
     environment:
       - API_BASE_URL=http://backend:8000 
       - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+    volumes:
+      - ./frontend:/app
     command: streamlit run Home.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
     healthcheck: 
       test: ["CMD-SHELL", "wget -qO- http://localhost:8501/ >/dev/null 2>&1 || exit 1"]

@@ -1,8 +1,8 @@
 [theme]
 # Primary colors
 primaryColor = "#FF9800"        # Orange (your form buttons)
-backgroundColor = "#7ac0feff"     # White background
-secondaryBackgroundColor = "#c5e4ffff"  # Light gray
+backgroundColor = "#020406ff"     # BLACK background
+secondaryBackgroundColor = "#444b51ff"  # Light gray
 textColor = "#ffffffff"           # Dark text
 
 # [server]
