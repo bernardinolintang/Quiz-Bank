@@ -1,26 +1,7 @@
 import streamlit as st
 
 # --- PAGE CONFIG ---
-#st.set_page_config(page_title="Quiz Bank Portal", layout="wide")
 st.set_page_config(page_title="Home", page_icon="🏠",layout="wide")
-
-
-# --- SIDEBAR NAVIGATION ---
-#st.sidebar.title("Navigation")
-pages = [
-    "Home Page",
-    "View Cart",
-    "View Bookmarks",
-    "Create Questions",
-    "Question Shopping",
-    "Assembly",
-    "Notifications",
-    "Visit Discussions",
-    "View Documentation",
-    "My Profile",
-]
-st.sidebar.page_link("pages/Assembly.py", label="Assembly")
-#selected_page = st.sidebar.radio("Go to:", pages)
 
 # --- HEADER ---
 st.markdown("<h1 style='text-align:center;'>Quiz Bank Portal</h1>", unsafe_allow_html=True)
@@ -59,7 +40,7 @@ with col1:
         st.write("Recently worked-on drafts:")
         st.markdown("🅐 Midterm 1\n\n🅑 Capstone Quiz\n\n🅒 Mock Exam\n\n🅓 Final Paper")
         if st.button("📄 View Assembly page"):
-            st.info("Redirecting to Assembly page...")
+            st.switch_page("pages/Assembly.py")
 
 # ---- RIGHT PANEL (User Statistics) ----
 with col2:
