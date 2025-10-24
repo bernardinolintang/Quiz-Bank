@@ -44,7 +44,7 @@ with st.sidebar:
     
     cart_count = len(st.session_state.cart_items)
     if st.button(f"🛒 My Cart ({cart_count})", use_container_width=True):
-        st.switch_page("pages/My_Cart.py")
+        st.switch_page("pages/My Cart.py")
     
     if st.button("📝 Create Quiz", use_container_width=True):
         st.info("Create Quiz page coming soon!")
@@ -216,4 +216,4 @@ for question in sample_questions:
 if len(st.session_state.cart_items) > 0:
     st.info(f"🛒 You have {len(st.session_state.cart_items)} question(s) in your cart")
     if st.button("View Cart", use_container_width=False):
-        st.switch_page("pages/My_Cart.py")
+        st.switch_page("pages/My Cart.py")

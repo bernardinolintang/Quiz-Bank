@@ -80,7 +80,7 @@ with col2:
                         st.session_state.user_email = email
                         st.success("✅ Login successful! Redirecting...")
                         time.sleep(1)
-                        st.switch_page("pages/Homepage.py")  
+                        st.switch_page("Homepage.py")  
                     else:
                         st.error("❌ Invalid credentials")
     

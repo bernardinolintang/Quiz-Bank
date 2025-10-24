@@ -18,13 +18,13 @@ with col1:
         st.markdown("### 📝 Create Questions")
         st.write("Type | Upload File | Take picture")
         if st.button("➕ Create New"):
-            st.info("Redirecting to Create Questions page...")
+            st.switch_page("pages/Create Questions.py")
 
     with c2:
         st.markdown("### 🛒 Question Shopping")
         st.text_input("Quick Search", placeholder="Search by keyword, concept, or difficulty")
         if st.button("🛒 Shop for questions"):
-            st.info("Redirecting to Question Shopping page...")
+            st.switch_page("pages/Question Shopping.py")
 
     c3, c4 = st.columns(2)
 
@@ -33,7 +33,7 @@ with col1:
         st.write("Your top saved questions:")
         st.markdown("1️⃣ Question A\n\n2️⃣ Question B\n\n3️⃣ Question C\n\n4️⃣ Question D")
         if st.button("🔖 View Bookmarked questions"):
-            st.info("Redirecting to Bookmarks page...")
+            st.switch_page("pages/Bookmark.py")
 
     with c4:
         st.markdown("### 📄 Assemble Papers")

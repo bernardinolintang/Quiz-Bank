@@ -97,7 +97,7 @@ with col_header2:
 
 with col_header3:
     if st.button("← Back to Search", type="secondary"):
-        st.switch_page("pages/Question_Shopping.py")
+        st.switch_page("pages/Question Shopping.py")
         # TODO: Connect to Pari's Question Shopping page
 
 st.markdown("---")
@@ -192,6 +192,7 @@ with col_summary:
     # Proceed to checkout button
     # TODO: Connect to Assembly page
     if st.button("✅ Proceed to Checkout (Go to Assembly)", use_container_width=True, type="primary", disabled=len(st.session_state.cart_items) == 0):
+        st.switch_page("pages/Assembly.py")
         # Get selected formats
         selected_formats = [fmt for fmt, checked in st.session_state.export_formats.items() if checked]
         
