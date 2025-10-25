@@ -12,6 +12,7 @@ flask-cors
 Flask-Migrate
 psycopg2-binary
 pytest
+weasyprint
 
 # Multi-format file processing
 PyPDF2
