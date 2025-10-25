@@ -347,17 +347,6 @@ def bootstrap():
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """))
-        
-        # assembly_items table
-        db.session.execute(text("""
-        CREATE TABLE IF NOT EXISTS assembly_items (
-          id TEXT PRIMARY KEY,
-          assembly_id TEXT REFERENCES assemblies(id) ON DELETE CASCADE,
-          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
-          points INTEGER DEFAULT 1,
-          position INTEGER
-        );
-        """))
 
          # usage_log (use CURRENT_TIMESTAMP)
         db.session.execute(text("""
@@ -368,6 +357,30 @@ def bootstrap():
           used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           used_by TEXT
         );
+        """))
+
+        # assembly_questions table
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS assembly_questions (
+          id TEXT PRIMARY KEY,
+          assembly_id TEXT REFERENCES assemblies(id) ON DELETE CASCADE,
+          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+          points INTEGER DEFAULT 1,
+          position INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_assembly_questions ON assembly_questions(assembly_id);
+        """))
+
+        # bookmarks table
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS bookmarks (
+          id TEXT PRIMARY KEY,
+          user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+          question_id TEXT REFERENCES questions(id) ON DELETE CASCADE,
+          notes TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_bookmarks_user ON bookmarks(user_id);
         """))
 
         # ensure commits
@@ -741,6 +754,41 @@ def get_current_user():
 
 # ================== Questions API ==================
 
+@app.route("/api/questions/<qid>", methods=["DELETE"])
+@require_role('instructor', 'admin')
+def delete_question(qid):
+    """Delete a question by ID"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        # Check if question exists and get owner
+        row = db.session.execute(text("""
+            SELECT created_by FROM questions WHERE id = :id
+        """), {"id": qid}).first()
+        
+        if not row:
+            return jsonify({"error": "Question not found"}), 404
+        
+        # Only allow admins or the question creator to delete
+        if user.get("role") != "admin" and row[0] != user["sub"]:
+            return jsonify({"error": "Forbidden - you can only delete your own questions"}), 403
+        
+        # Delete the question - cascading deletes will handle related records
+        result = db.session.execute(text("""
+            DELETE FROM questions WHERE id = :id
+        """), {"id": qid})
+        
+        db.session.commit()
+        
+        return jsonify({"success": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting question {qid}: {str(e)}")
+        return jsonify({"error": "Failed to delete question", "detail": str(e)}), 500
+
 @app.route("/api/questions/<qid>", methods=["GET"])
 def get_question(qid):
     """Get a single question by ID"""
@@ -859,6 +907,109 @@ def remove_from_cart(cart_id):
         db.session.rollback()
         logger.error(f"Error removing from cart: {str(e)}")
         return jsonify({"error": "Failed to remove from cart", "detail": str(e)}), 500
+
+# ================== Bookmarks API ==================
+
+@app.route("/api/bookmarks", methods=["GET"])
+def get_bookmarks():
+    """Get user's bookmarked questions"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        rows = db.session.execute(text("""
+            SELECT b.id, b.question_id, q.title, q.course, q.q_type, 
+                   q.difficulty, q.tags, b.notes, b.created_at
+            FROM bookmarks b
+            JOIN questions q ON b.question_id = q.id
+            WHERE b.user_id = :user_id
+            ORDER BY b.created_at DESC
+        """), {"user_id": user_id}).mappings().all()
+        
+        return jsonify({
+            "items": [dict(row) for row in rows],
+            "count": len(rows)
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching bookmarks: {str(e)}")
+        return jsonify({"error": "Failed to fetch bookmarks", "detail": str(e)}), 500
+
+@app.route("/api/bookmarks", methods=["POST"])
+@require_role('instructor', 'admin')
+def add_bookmark():
+    """Add a question to bookmarks"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        data = request.get_json()
+        question_id = data.get("question_id")
+        notes = data.get("notes", "")
+        
+        if not question_id:
+            return jsonify({"error": "question_id is required"}), 400
+        
+        user_id = user["sub"]
+        
+        # Check if already bookmarked
+        existing = db.session.execute(text("""
+            SELECT id FROM bookmarks 
+            WHERE user_id = :user_id AND question_id = :question_id
+        """), {"user_id": user_id, "question_id": question_id}).first()
+        
+        if existing:
+            return jsonify({"success": True, "message": "Already bookmarked"})
+        
+        # Add bookmark
+        bookmark_id = str(uuid.uuid4())
+        db.session.execute(text("""
+            INSERT INTO bookmarks (id, user_id, question_id, notes, created_at)
+            VALUES (:id, :user_id, :question_id, :notes, CURRENT_TIMESTAMP)
+        """), {
+            "id": bookmark_id,
+            "user_id": user_id,
+            "question_id": question_id,
+            "notes": notes
+        })
+        
+        db.session.commit()
+        
+        return jsonify({"success": True, "bookmark_id": bookmark_id})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error adding bookmark: {str(e)}")
+        return jsonify({"error": "Failed to add bookmark", "detail": str(e)}), 500
+
+@app.route("/api/bookmarks/<bookmark_id>", methods=["DELETE"])
+def delete_bookmark(bookmark_id):
+    """Remove a bookmark"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        result = db.session.execute(text("""
+            DELETE FROM bookmarks 
+            WHERE id = :bookmark_id AND user_id = :user_id
+        """), {"bookmark_id": bookmark_id, "user_id": user_id})
+        
+        db.session.commit()
+        
+        if result.rowcount == 0:
+            return jsonify({"error": "Bookmark not found"}), 404
+            
+        return jsonify({"success": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error removing bookmark: {str(e)}")
+        return jsonify({"error": "Failed to remove bookmark", "detail": str(e)}), 500
 
 @app.route("/api/cart/clear", methods=["POST"])
 def clear_cart():
@@ -1013,6 +1164,129 @@ def get_assembly(assembly_id):
     except Exception as e:
         logger.error(f"Error fetching assembly: {str(e)}")
         return jsonify({"error": "Failed to fetch assembly", "detail": str(e)}), 500
+
+@app.route("/api/assemblies/<assembly_id>/export", methods=["GET"])
+def export_assembly(assembly_id):
+    """Export an assembly in specified format (markdown, pdf, qti)"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        format = request.args.get("format", "markdown").lower()
+        
+        if format not in ["markdown", "pdf", "qti"]:
+            return jsonify({"error": "Invalid format. Supported formats: markdown, pdf, qti"}), 400
+        
+        # Get assembly info
+        assembly = db.session.execute(text("""
+            SELECT a.id, a.title, a.description, 
+                   u.first_name, u.last_name, u.institution
+            FROM assemblies a
+            JOIN users u ON a.created_by = u.id
+            WHERE a.id = :id AND a.created_by = :user_id
+        """), {"id": assembly_id, "user_id": user_id}).mappings().first()
+        
+        if not assembly:
+            return jsonify({"error": "Assembly not found"}), 404
+            
+        # Get questions
+        questions = db.session.execute(text("""
+            SELECT q.id, q.title, q.content, q.q_type, aq.position, aq.points
+            FROM assembly_questions aq
+            JOIN questions q ON aq.question_id = q.id
+            WHERE aq.assembly_id = :assembly_id
+            ORDER BY aq.position
+        """), {"assembly_id": assembly_id}).mappings().all()
+        
+        # Generate base markdown content
+        md_content = f"# {assembly['title']}\n\n"
+        if assembly.get('description'):
+            md_content += f"{assembly['description']}\n\n"
+        md_content += f"Created by: {assembly['first_name']} {assembly['last_name']}"
+        md_content += f" ({assembly['institution']})\n\n"
+        
+        for q in questions:
+            md_content += f"## Question {q['position']} ({q['points']} points)\n\n"
+            md_content += f"{q['content']}\n\n"
+
+        if format == "markdown":
+            # Return markdown
+            response = make_response(md_content)
+            response.headers['Content-Type'] = 'text/markdown'
+            response.headers['Content-Disposition'] = f'attachment; filename="{assembly["title"]}.md"'
+            return response
+            
+        elif format == "pdf":
+            # Convert markdown to HTML first
+            html = markdown.markdown(md_content)
+            
+            # Add some basic styling
+            styled_html = f"""
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="UTF-8">
+                <style>
+                    body {{ font-family: Arial, sans-serif; margin: 40px; }}
+                    h1 {{ color: #2c3e50; }}
+                    h2 {{ color: #34495e; margin-top: 30px; }}
+                    .question {{ margin-bottom: 30px; }}
+                </style>
+            </head>
+            <body>
+                {html}
+            </body>
+            </html>
+            """
+            
+            # Convert to PDF using WeasyPrint
+            from weasyprint import HTML
+            pdf = HTML(string=styled_html).write_pdf()
+            
+            response = make_response(pdf)
+            response.headers['Content-Type'] = 'application/pdf'
+            response.headers['Content-Disposition'] = f'attachment; filename="{assembly["title"]}.pdf"'
+            return response
+            
+        else:  # QTI format
+            # Create QTI assessment XML
+            assessment = etree.Element('assessment', 
+                                    title=assembly['title'],
+                                    identifier=f"assessment_{assembly_id}")
+            
+            for q in questions:
+                item = etree.SubElement(assessment, 'item',
+                                      identifier=f"question_{q['id']}",
+                                      title=q['title'])
+                                      
+                # Add question content
+                content = etree.SubElement(item, 'presentation')
+                material = etree.SubElement(content, 'material')
+                mattext = etree.SubElement(material, 'mattext')
+                mattext.text = q['content']
+                
+                # Add metadata
+                metadata = etree.SubElement(item, 'metadata')
+                qmd_type = etree.SubElement(metadata, 'qmd_type')
+                qmd_type.text = q['q_type']
+                
+                points = etree.SubElement(metadata, 'qmd_points')
+                points.text = str(q['points'])
+            
+            # Convert to string with pretty printing
+            qti_xml = etree.tostring(assessment, pretty_print=True, 
+                                   encoding='unicode', xml_declaration=True)
+            
+            response = make_response(qti_xml)
+            response.headers['Content-Type'] = 'application/xml'
+            response.headers['Content-Disposition'] = f'attachment; filename="{assembly["title"]}.xml"'
+            return response
+            
+    except Exception as e:
+        logger.error(f"Error exporting assembly {assembly_id}: {str(e)}")
+        return jsonify({"error": "Failed to export assembly", "detail": str(e)}), 500
 
 # ================== User Statistics API ==================
 

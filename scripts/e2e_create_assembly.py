@@ -52,7 +52,7 @@ def dump_db():
     for row in cur.execute('SELECT id, title, course, created_at FROM assemblies ORDER BY created_at DESC LIMIT 10'):
         print(row)
     print('\nAssembly items:')
-    for row in cur.execute('SELECT id, assembly_id, question_id FROM assembly_items ORDER BY id DESC LIMIT 40'):
+    for row in cur.execute('SELECT id, assembly_id, question_id FROM assembly_questions ORDER BY id DESC LIMIT 40'):
         print(row)
     conn.close()
 
