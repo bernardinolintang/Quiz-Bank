@@ -93,7 +93,7 @@ if not st.session_state.get('logged_in', False):
     # Provide a prominent login button
     if st.button("Go to Login / Sign Up", type="primary"):
         # Assuming you have a multipage app structure
-        st.switch_page("pages/1_Login.py")
+        st.switch_page("pages/Login.py")
 
 # --- Main Layout ---
 col_sidebar, col_main = st.columns([1, 4])

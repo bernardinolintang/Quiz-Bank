@@ -55,7 +55,7 @@ st.set_page_config(page_title="Bookmarks - QuizArena", page_icon="⭐", layout="
 if not st.session_state.get('logged_in', False):
     st.info("💡 You are browsing **Session Bookmarks**. Your items are saved in your current browser session only.", icon="ℹ️")
     if st.button("Login to Permanently Save Bookmarks", type="primary"):
-        st.switch_page("pages/1_Login.py")
+        st.switch_page("pages/Login.py")
 
 # --- Main Layout ---
 col_sidebar, col_main = st.columns([1, 4])
@@ -77,7 +77,7 @@ with col_main:
         st.info("You haven't bookmarked any questions yet. Go to the Question Shop to start saving them!")
         if st.button("Browse Questions Now", type="primary"):
             # Assuming multipage app structure
-            st.switch_page("pages/5_Shop.py")
+            st.switch_page("pages/Shop.py")
     else:
         # Display questions in a simple 1-by-1 list view
         for question in bookmarked_questions:
