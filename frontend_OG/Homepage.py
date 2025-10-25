@@ -24,7 +24,7 @@ with col1:
         st.markdown("### 🛒 Question Shopping")
         st.text_input("Quick Search", placeholder="Search by keyword, concept, or difficulty")
         if st.button("🛒 Shop for questions"):
-            st.switch_page("pages/Question Shopping.py")
+            st.switch_page("pages/Shop.py")
 
     c3, c4 = st.columns(2)
 

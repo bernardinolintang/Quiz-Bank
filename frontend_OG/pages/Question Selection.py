@@ -111,4 +111,4 @@ if st.session_state.uploaded_file_name is not None:
 else:
     st.error("Upload questions first!")
     time.sleep(2)
-    st.switch_page("pages/Upload_Questions.py")
+    st.switch_page("pages/Upload Questions.py")
