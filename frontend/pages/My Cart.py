@@ -10,6 +10,34 @@ if not st.session_state.get('logged_in', False):
         st.switch_page("pages/Login.py")
     st.stop()
 
+
+# Initialize papers in session state (shared with Assembly page)
+if 'papers' not in st.session_state:
+    st.session_state.papers = {
+        "Paper A": {
+            "status": "unfinished",
+            "questions": [
+                {"id": 101, "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
+                {"id": 102, "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
+            ]
+        },
+        "Paper B": {
+            "status": "unfinished",
+            "questions": [
+                {"id": 201, "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
+            ]
+        },
+        "Paper C": {
+            "status": "finished",
+            "questions": []
+        },
+        "Paper D": {
+            "status": "unfinished",
+            "questions": []
+        }
+    }
+
+
 # Initialize cart in session state if it doesn't exist
 # TODO: In real app, cart would be populated from database or persistent storage
 if 'cart_items' not in st.session_state:
@@ -45,15 +73,6 @@ if 'cart_items' not in st.session_state:
             "question": "Calculate the area of a circle with a radius of 5 cm. (Use π = 3.14)"
         }
     ]
-
-# Initialize export formats in session state
-if 'export_formats' not in st.session_state:
-    st.session_state.export_formats = {
-        "PDF Document": True,
-        "LaTeX Source": True,
-        "QTI XML": True,
-        "R Markdown": True
-    }
 
 # Sidebar
 with st.sidebar:
@@ -106,7 +125,6 @@ st.markdown("---")
 col_main, col_summary = st.columns([2, 1])
 
 # Left column - Cart items
-# TODO: In real app, fetch cart items from database or persistent storage
 with col_main:
     if len(st.session_state.cart_items) == 0:
         st.info("🛒 Your cart is empty. Add some questions to get started!")
@@ -147,7 +165,7 @@ with col_main:
                 
                 st.markdown("---")
 
-# Right column - Order Summary
+# Right column - Paper Selection & Summary
 with col_summary:
     st.subheader("Order Summary")
     
@@ -159,52 +177,147 @@ with col_summary:
     
     st.markdown("---")
     
-    # Export formats
-    # TODO: Implement export format selection
-    st.subheader("Export Formats")
+    # Paper Selection Section
+    st.subheader("📄 Add to Paper")
     
-    st.session_state.export_formats["PDF Document"] = st.checkbox(
-        "📄 PDF Document",
-        value=st.session_state.export_formats["PDF Document"],
-        key="pdf_check"
+    # Get list of unfinished papers
+    unfinished_papers = [name for name, paper in st.session_state.papers.items() 
+                         if paper["status"] == "unfinished"]
+    
+    # Paper selection mode
+    paper_mode = st.radio(
+        "Choose option:",
+        ["Add to existing paper", "Create new paper"],
+        label_visibility="collapsed"
     )
     
-    st.session_state.export_formats["LaTeX Source"] = st.checkbox(
-        "📝 LaTeX Source",
-        value=st.session_state.export_formats["LaTeX Source"],
-        key="latex_check"
-    )
+    selected_paper = None
+    new_paper_name = None
+    course_code = None
+    academic_year = None
+    paper_type = None
     
-    st.session_state.export_formats["QTI XML"] = st.checkbox(
-        "🔗 QTI XML",
-        value=st.session_state.export_formats["QTI XML"],
-        key="qti_check"
-    )
+    if paper_mode == "Add to existing paper":
+        if unfinished_papers:
+            selected_paper = st.selectbox(
+                "Select Paper:",
+                unfinished_papers,
+                help="Only unfinished papers are shown"
+            )
+            
+            # Show paper info
+            if selected_paper:
+                paper_info = st.session_state.papers[selected_paper]
+                st.info(f"📝 {len(paper_info['questions'])} questions currently in {selected_paper}")
+        else:
+            st.warning("⚠️ No unfinished papers available. Create a new one!")
+            paper_mode = "Create new paper"
     
-    st.session_state.export_formats["R Markdown"] = st.checkbox(
-        "📊 R Markdown",
-        value=st.session_state.export_formats["R Markdown"],
-        key="rmd_check"
-    )
+    if paper_mode == "Create new paper":
+        st.markdown("**New Paper Details:**")
+        
+        col_course, col_ay = st.columns(2)
+        
+        with col_course:
+            course_code = st.text_input(
+                "Course Code:",
+                placeholder="e.g., ST3131",
+                help="Enter the course code"
+            )
+        
+        with col_ay:
+            academic_year = st.text_input(
+                "Academic Year:",
+                placeholder="e.g., 25/26",
+                help="Format: YY/YY"
+            )
+        
+        paper_type = st.text_input(
+            "Type:",
+            placeholder="e.g., Midterm, Final, Quiz 1",
+            help="Type of assessment"
+        )
+        
+        # Generate paper name from fields
+        if course_code and academic_year and paper_type:
+            new_paper_name = f"{course_code} {academic_year} {paper_type}"
+            st.caption(f"Paper will be created as: **{new_paper_name}**")
+        else:
+            new_paper_name = None
     
     st.markdown("---")
     
-    # Proceed to checkout button
-    # TODO: Connect to Assembly page
-    if st.button("✅ Proceed to Checkout (Go to Assembly)", use_container_width=True, type="primary", disabled=len(st.session_state.cart_items) == 0):
-        st.switch_page("pages/Assembly.py")
-        # Get selected formats
-        selected_formats = [fmt for fmt, checked in st.session_state.export_formats.items() if checked]
-        
-        if not selected_formats:
-            st.error("⚠️ Please select at least one export format")
-        else:
-            st.success(f"✅ Proceeding to checkout with {len(st.session_state.cart_items)} questions")
-            st.info(f"Export formats: {', '.join(selected_formats)}")
-            # In real app: st.switch_page("pages/Checkout.py")
+    # Add to Paper button
+    can_proceed = (
+        len(st.session_state.cart_items) > 0 and
+        ((paper_mode == "Add to existing paper" and selected_paper) or
+         (paper_mode == "Create new paper" and new_paper_name and 
+          course_code and course_code.strip() and 
+          academic_year and academic_year.strip() and 
+          paper_type and paper_type.strip()))
+    )
     
+    if st.button(
+        "➕ Add to Paper & Go to Assembly", 
+        use_container_width=True, 
+        type="primary", 
+        disabled=not can_proceed
+    ):
+        # Determine target paper
+        target_paper = None
+        
+        if paper_mode == "Create new paper":
+            # Create new paper
+            target_paper = new_paper_name.strip()
+            st.session_state.papers[target_paper] = {
+                "status": "unfinished",
+                "course_code": course_code,
+                "academic_year": academic_year,
+                "type": paper_type,
+                "questions": []
+            }
+            st.success(f"✅ Created new paper: {target_paper}")
+        else:
+            # Use selected existing paper
+            target_paper = selected_paper
+        
+        # Convert cart items to question format for assembly
+        # Find the max ID in existing questions to avoid conflicts
+        max_id = 0
+        for paper in st.session_state.papers.values():
+            for q in paper["questions"]:
+                if q["id"] > max_id:
+                    max_id = q["id"]
+        
+        # Add cart items to target paper
+        for i, item in enumerate(st.session_state.cart_items):
+            new_question = {
+                "id": max_id + i + 1,
+                "original": item["question"],
+                "edited": item["question"]
+            }
+            st.session_state.papers[target_paper]["questions"].append(new_question)
+        
+        # Clear cart after adding
+        num_added = len(st.session_state.cart_items)
+        st.session_state.cart_items = []
+        
+        # Store selected paper for Assembly page
+        st.session_state.selected_paper_for_assembly = target_paper
+        
+        st.success(f"✅ Added {num_added} questions to {target_paper}!")
+        st.balloons()
+        
+        # Redirect to Assembly page
+        st.switch_page("pages/Assembly.py")
+    
+    # Show help text
     if len(st.session_state.cart_items) == 0:
         st.caption("Add questions to your cart to proceed")
+    elif paper_mode == "Create new paper" and not (course_code and academic_year and paper_type):
+        st.caption("⚠️ Fill in all paper details to continue")
+    elif paper_mode == "Add to existing paper" and not selected_paper:
+        st.caption("⚠️ Select a paper to continue")
 
 # Footer
 st.markdown("---")
