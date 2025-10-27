@@ -1,9 +1,4 @@
 import streamlit as st
-import tempfile
-import subprocess
-import base64
-import os
-import io
 import pypdfium2 as pdfium
 
 st.set_page_config(page_title="Create Questions", layout="wide")

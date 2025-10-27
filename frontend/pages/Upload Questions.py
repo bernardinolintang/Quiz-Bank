@@ -38,7 +38,7 @@ if st.session_state.uploaded_file_content is not None:
     with col1:
         view_questions = st.button("View Questions")
         if view_questions:
-            st.switch_page("pages/Question_Selection.py")
+            st.switch_page("pages/Question Selection.py")
 
     with col2:
         upload_new = st.button("Upload a new file")
@@ -57,4 +57,4 @@ else:
         st.session_state.uploaded_file_content = file_content
         st.session_state.uploaded_file_name = file_name
         time.sleep(1)
-        st.switch_page("pages/Question_Selection.py")
+        st.switch_page("pages/Question Selection.py")
