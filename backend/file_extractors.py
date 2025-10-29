@@ -7,7 +7,7 @@ import os
 import re
 import json
 import logging
-from typing import Tuple, Optional, Dict, Any
+from typing import Tuple, Optional, Dict, Any, List, Union
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -146,53 +146,79 @@ def extract_r_file(file_path: str) -> Tuple[str, Optional[str]]:
         return "", f"Failed to extract R file: {str(e)}"
 
 
-def parse_question_from_text(text: str, file_format: str) -> Dict[str, Any]:
+def parse_question_from_text(text: str, file_format: str) -> "Union[Dict[str, Any], List[Dict[str, Any]]]":
     """
-    Parse question data from extracted text
-    
+    Parse question data from extracted text. This function will try to split
+    documents that contain multiple numbered questions (e.g. "1.", "Question 1",
+    etc.) into separate question dicts. If only one question-like block is found,
+    a single dict is returned for backward compatibility.
+
     Args:
         text: Extracted text content
         file_format: Source file format (html, docx, r, etc.)
-        
+
     Returns:
-        Dictionary with question data
+        Either a single question dict or a list of question dicts when multiple
+        question blocks are detected.
     """
-    question = {
-        "title": "",
-        "course": "",
-        "q_type": "Essay",
-        "difficulty": 3,
-        "stem_md": text[:500],  # First 500 chars as stem
-        "explanation_md": "",
-        "tags": file_format,
-        "concepts": "",
-        "time_limit_sec": 300
-    }
-    
-    # Try to extract title from first line
-    lines = [l.strip() for l in text.split('\n') if l.strip()]
-    if lines:
-        question["title"] = lines[0][:200]  # First line as title
-    
-    # Try to detect question type
-    text_lower = text.lower()
-    if any(keyword in text_lower for keyword in ['multiple choice', 'select one', 'choose', 'options:']):
-        question["q_type"] = "MCQ"
-    elif any(keyword in text_lower for keyword in ['fill in', 'blank', 'complete']):
-        question["q_type"] = "FITB"
-    
-    # Try to extract course/subject
-    course_patterns = [
-        r'(?:course|subject|topic):\s*([^\n]+)',
-        r'(?:for|from)\s+([\w\s]+)\s+(?:course|class)',
-    ]
-    for pattern in course_patterns:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            question["course"] = match.group(1).strip()[:100]
-            break
-    
-    return question
+    # Normalize whitespace
+    if not text:
+        text = ''
+    norm = re.sub(r'\r\n?', '\n', text)
+
+    # Heuristic: look for multiple question markers
+    # markers include lines that start with: Question 1, Q1, 1. , 1) , or 'Q. 1' etc.
+    markers = list(re.finditer(r'(?im)^(?:\s*(?:question|q|qtn|q\.)\s*\d+[:\.)]?|\s*\d+\s*[\.)]\s+)', norm))
+
+    def build_question_block(block_text: str) -> Dict[str, Any]:
+        lines = [l.strip() for l in block_text.split('\n') if l.strip()]
+        title = lines[0][:200] if lines else ''
+        body = '\n'.join(lines[1:]) if len(lines) > 1 else (lines[0] if lines else '')
+        full = block_text.strip()
+
+        q_type = 'Essay'
+        lower = full.lower()
+        if any(k in lower for k in ['multiple choice', 'select one', 'choose', 'options:', 'a)', 'b)']):
+            q_type = 'MCQ'
+        elif any(k in lower for k in ['fill in', 'blank', 'complete']):
+            q_type = 'FITB'
+
+        # course heuristics
+        course = ''
+        for pattern in [r'(?:course|subject|topic):\s*([^\n]+)', r'(?:for|from)\s+([\w\s]+)\s+(?:course|class)']:
+            m = re.search(pattern, full, re.IGNORECASE)
+            if m:
+                course = m.group(1).strip()[:100]
+                break
+
+        return {
+            'title': title,
+            'course': course,
+            'q_type': q_type,
+            'difficulty': 3,
+            'stem_md': full[:2000],
+            'explanation_md': '',
+            'tags': file_format,
+            'concepts': '',
+            'time_limit_sec': 300
+        }
+
+    if len(markers) <= 1:
+        # Single question (or no clear markers) => return single dict
+        return build_question_block(norm)
+
+    # Multiple markers: slice into blocks
+    indices = [m.start() for m in markers] + [len(norm)]
+    blocks = []
+    for i in range(len(indices) - 1):
+        s = norm[indices[i]:indices[i+1]].strip()
+        if s:
+            blocks.append(s)
+
+    questions = [build_question_block(b) for b in blocks if b]
+    if not questions:
+        return build_question_block(norm)
+    return questions
 
 
 def extract_any_file(file_path: str) -> Tuple[str, Optional[str]]:

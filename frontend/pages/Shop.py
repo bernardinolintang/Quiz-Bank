@@ -1,21 +1,89 @@
 import streamlit as st
 import time
+from api_client import api_client
 
-# --- Mock Data and Functions (For Demo) ---
-# Simulating the main question data structure
-MOCK_QUESTIONS = [
-    {"id": 1, "topic": "Calculus", "concept": "Limits", "difficulty": "Easy", "text": "What is the limit of sin(x)/x as x approaches 0?", "is_bookmarked": False},
-    {"id": 2, "topic": "Algebra", "concept": "Quadratic Eq.", "difficulty": "Medium", "text": "Solve for x: x^2 - 4 = 0", "is_bookmarked": True},
-    {"id": 3, "topic": "Statistics", "concept": "ANOVA", "difficulty": "Hard", "text": "Explain the concept of sum of squares in ANOVA.", "is_bookmarked": False},
-    {"id": 4, "topic": "Calculus", "concept": "Derivatives", "difficulty": "Medium", "text": "Find the derivative of $f(x) = x^3$", "is_bookmarked": False},
-    {"id": 5, "topic": "Statistics", "concept": "Regression", "difficulty": "Medium", "text": "Interpret the R-squared value in linear regression.", "is_bookmarked": True},
-    {"id": 6, "topic": "Algebra", "concept": "Matrices", "difficulty": "Hard", "text": "Calculate the determinant of a 3x3 matrix.", "is_bookmarked": False},
-    {"id": 7, "topic": "Calculus", "concept": "Integrals", "difficulty": "Easy", "text": "What is the indefinite integral of $x^2$?", "is_bookmarked": False},
-]
-
-# Initialize question state
+# Initialize question state: do NOT populate demo/mock questions here.
+# If the Upload flow populated `st.session_state.questions`, use that;
+# otherwise initialize to an empty list and optionally try to fetch from backend.
 if 'questions' not in st.session_state:
-    st.session_state.questions = MOCK_QUESTIONS
+    st.session_state.questions = []
+    try:
+        resp = api_client.get_questions(page=1, size=50)
+        items = resp.get('items') if isinstance(resp, dict) else None
+        if items:
+            def _extract_text(raw):
+                import json as _j
+                if not raw:
+                    return ''
+                if isinstance(raw, dict):
+                    return raw.get('stem_md') or raw.get('full_text') or raw.get('latex_full') or str(raw)
+                if isinstance(raw, str):
+                    try:
+                        parsed = _j.loads(raw)
+                        if isinstance(parsed, dict):
+                            return parsed.get('stem_md') or parsed.get('full_text') or parsed.get('latex_full') or str(parsed)
+                    except Exception:
+                        return raw
+                return str(raw)
+
+            mapped = []
+            for it in items:
+                content = it.get('content')
+                text = _extract_text(content)
+                mapped.append({
+                    'id': it.get('id'),
+                    'text': text[:300] + ('...' if len(text) > 300 else ''),
+                    'topic': it.get('course') or '',
+                    'concept': (it.get('tags') or '').split(',')[0] if it.get('tags') else '',
+                    'difficulty': it.get('difficulty') or 'Medium',
+                    'is_bookmarked': False
+                })
+            if mapped:
+                st.session_state.questions = mapped
+    except Exception:
+        # ignore backend errors; keep questions as empty list
+        pass
+
+# Normalize any existing questions (either set by Upload page or fetched above)
+# into the shape expected by this page so uploaded questions overwrite any demos.
+def _normalize_question(raw):
+    # raw may already be in normalized shape or come from different pages/backend
+    qid = raw.get('id') if isinstance(raw, dict) else None
+    text = None
+    if isinstance(raw, dict):
+        text = raw.get('text') or raw.get('stem') or raw.get('title') or ''
+    else:
+        text = str(raw)
+
+    topic = ''
+    if isinstance(raw, dict):
+        topic = raw.get('topic') or raw.get('course') or ''
+
+    tags = ''
+    if isinstance(raw, dict):
+        tags = raw.get('tags') or ''
+
+    concept = ''
+    if isinstance(tags, str):
+        concept = tags.split(',')[0] if tags else ''
+    elif isinstance(tags, (list, tuple)) and tags:
+        concept = tags[0]
+
+    return {
+        'id': qid,
+        'text': text,
+        'topic': topic,
+        'concept': concept,
+        'difficulty': (raw.get('difficulty') if isinstance(raw, dict) else None) or 'Medium',
+        'is_bookmarked': bool(raw.get('is_bookmarked')) if isinstance(raw, dict) else False
+    }
+
+if st.session_state.get('questions'):
+    try:
+        st.session_state.questions = [_normalize_question(q) for q in st.session_state.questions]
+    except Exception:
+        # if normalization fails, ensure questions is an empty list to avoid crashes
+        st.session_state.questions = []
 
 if 'shopping_cart' not in st.session_state:
     # Ensure shopping cart is initialized as a list

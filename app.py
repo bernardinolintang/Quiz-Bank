@@ -10,6 +10,7 @@ import jwt
 import logging
 from lxml import etree
 import json
+import markdown
 
 # Import our security utilities for password hashing
 from security import hash_password, verify_password, needs_rehash
@@ -68,6 +69,30 @@ app.config["JWT_SECRET"] = os.getenv("JWT_SECRET", "devsecret-change-me")
 db = SQLAlchemy(app)
 # expose the db on the app object for modules that expect current_app.db
 app.db = db
+
+# Wait for the database to be reachable before proceeding with heavy route imports.
+# This reduces transient OperationalError failures when the backend starts before
+# the Postgres container's internal DNS/port is ready. We keep a short retry loop
+# so the container will still start quickly if DB is available.
+try:
+    import time as _time
+    _start = _time.time()
+    _timeout = int(os.getenv('DB_STARTUP_TIMEOUT', '30'))
+    while True:
+        try:
+            # simple lightweight probe
+            db.session.execute(text('SELECT 1'))
+            break
+        except Exception:
+            if _time.time() - _start > _timeout:
+                logger.warning('Timed out waiting for DB to become available')
+                break
+            logger.info('Waiting for DB to be available...')
+            _time.sleep(1)
+except Exception:
+    # Non-fatal: if the probe mechanism itself fails, continue and let later
+    # DB operations surface errors; we avoid crashing the app at import time.
+    logger.exception('DB availability probe failed')
 
 # enable CORS for Streamlit/dev
 CORS(app, resources={r"/*": {"origins": "*"}})
@@ -1241,8 +1266,23 @@ def export_assembly(assembly_id):
             </html>
             """
             
-            # Convert to PDF using WeasyPrint
-            from weasyprint import HTML
+            # Convert to PDF using WeasyPrint (optional dependency)
+            HTML = None
+            try:
+                import importlib
+                # Use find_spec to avoid static import errors in linters/IDEs
+                if importlib.util.find_spec("weasyprint") is not None:
+                    weasyprint = importlib.import_module("weasyprint")
+                    HTML = getattr(weasyprint, "HTML", None)
+            except Exception:
+                HTML = None
+
+            if HTML is None:
+                logger.warning("WeasyPrint not available; cannot export PDF.")
+                return jsonify({
+                    "error": "PDF export is unavailable. Please install the optional dependency 'weasyprint' to enable PDF export."
+                }), 503
+
             pdf = HTML(string=styled_html).write_pdf()
             
             response = make_response(pdf)

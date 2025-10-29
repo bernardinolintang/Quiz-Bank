@@ -87,70 +87,64 @@ with col_type:
 
 st.markdown("---")
 
-# Sample questions database
-sample_questions = [
-    {
-        "id": 101,
-        "type": "Multiple Choice",
-        "difficulty": "Medium",
-        "question": "Which of the following describes the process of photosynthesis?",
-        "course": "Biology 101",
-        "concept": "Plant Biology"
-    },
-    {
-        "id": 102,
-        "type": "Short Answer",
-        "difficulty": "Hard",
-        "question": "Explain Newton's third law of motion and provide an example.",
-        "course": "Physics 201",
-        "concept": "Classical Mechanics"
-    },
-    {
-        "id": 103,
-        "type": "Short Answer",
-        "difficulty": "Medium",
-        "question": "State the principle of conservation of energy.",
-        "course": "Physics 201",
-        "concept": "Energy"
-    },
-    {
-        "id": 104,
-        "type": "True/False",
-        "difficulty": "Easy",
-        "question": "True or False: The capital of France is Berlin.",
-        "course": "Geography 101",
-        "concept": "European Geography"
-    },
-    {
-        "id": 105,
-        "type": "Multiple Choice",
-        "difficulty": "Medium",
-        "question": "What is the derivative of x² with respect to x?",
-        "course": "Calculus 101",
-        "concept": "Differentiation"
-    },
-    {
-        "id": 106,
-        "type": "Short Answer",
-        "difficulty": "Hard",
-        "question": "Explain the difference between correlation and causation.",
-        "course": "Statistics 201",
-        "concept": "Statistical Analysis"
-    },
-    {
-        "id": 107,
-        "type": "Multiple Choice",
-        "difficulty": "Easy",
-        "question": "What is 2 + 2?",
-        "course": "Math 101",
-        "concept": "Basic Arithmetic"
+# Use uploaded/extracted questions from session state (Upload page stores them there).
+raw_questions = st.session_state.get('questions') or []
+
+def _normalize_q(q):
+    # q may come in different shapes depending on source; provide safe defaults
+    if not isinstance(q, dict):
+        return {
+            'id': None,
+            'type': 'Short Answer',
+            'difficulty': 'Medium',
+            'question': str(q),
+            'course': '',
+            'concept': ''
+        }
+
+    qid = q.get('id')
+    qtype = q.get('q_type') or q.get('type') or 'Short Answer'
+    difficulty = q.get('difficulty') or 'Medium'
+    # try common fields for text
+    text = q.get('text') or q.get('stem') or q.get('title') or ''
+    if not text:
+        content = q.get('content') or ''
+        try:
+            import json as _j
+            if isinstance(content, str) and content.strip().startswith('{'):
+                obj = _j.loads(content)
+                text = obj.get('stem_md') or obj.get('stem') or obj.get('full_text') or ''
+            else:
+                text = str(content)
+        except Exception:
+            text = str(content)
+
+    course = q.get('course') or ''
+    tags = q.get('tags') or ''
+    concept = ''
+    if isinstance(tags, str):
+        concept = tags.split(',')[0] if tags else ''
+    elif isinstance(tags, (list, tuple)) and tags:
+        concept = tags[0]
+
+    return {
+        'id': qid,
+        'type': qtype,
+        'difficulty': difficulty,
+        'question': text,
+        'course': course,
+        'concept': concept
     }
-]
+
+questions = [_normalize_q(q) for q in raw_questions]
 
 # Display results
-st.subheader(f"📚 Found {len(sample_questions)} questions")
+st.subheader(f"📚 Found {len(questions)} questions")
 
-for question in sample_questions:
+if not questions:
+    st.info("No uploaded questions found. Use Upload Questions to add files and parse questions.")
+
+for question in questions:
     with st.container():
         # Question header with tags
         col_tags1, col_tags2, col_tags3 = st.columns([2, 2, 2])
@@ -191,8 +185,8 @@ for question in sample_questions:
                     st.write(f"**Concept:** {question['concept']}")
                     st.write(f"**Type:** {question['type']}")
                     st.write(f"**Difficulty:** {question['difficulty']}")
-                    st.write("**Last Used:** 3 months ago")
-                    st.write("**Times Used:** 12")
+                    st.write("**Last Used:** Unknown")
+                    st.write("**Times Used:** Unknown")
         
         with col_cart:
             # Check if already in cart
