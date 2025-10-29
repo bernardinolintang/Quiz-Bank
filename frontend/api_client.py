@@ -5,7 +5,7 @@ Handles all HTTP requests from Streamlit frontend to Flask backend
 
 import requests
 import os
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
 
 # Backend API base URL
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
@@ -586,6 +586,44 @@ class APIClient:
                 except:
                     return {"error": f"Server error: {e.response.status_code}"}
             return {"error": str(e)}
+        
+    
+    # ================== Export Assembly ==================    
+    def export_assembly(self, assembly_id: int, export_format: str) -> Tuple[Optional[bytes], Optional[str], Optional[str]]:
+        """
+        Export an assembly in a given format.
+
+        Args:
+            assembly_id (int): The assembly ID to export.
+            export_format (str): One of "pdf", "markdown", or "qti".
+
+        Returns:
+            (file_data, mime_type, error_message)
+        """
+        url = f"{self.base_url}/api/assemblies/{assembly_id}/export"
+        params = {"format": export_format.lower()}
+
+        try:
+            response = self.session.get(url, params=params)
+
+            if response.status_code != 200:
+                try:
+                    msg = response.json().get("error", response.text)
+                except Exception:
+                    msg = response.text
+                return None, None, msg
+
+            if export_format == "pdf":
+                return response.content, "application/pdf", None
+            elif export_format == "markdown":
+                return response.text, "text/markdown", None
+            elif export_format in ("qti", "xml"):
+                return response.text, "application/xml", None
+            else:
+                return None, None, f"Unsupported format: {export_format}"
+
+        except requests.exceptions.RequestException as e:
+            return None, None, str(e)
     
     # ================== Health Check ==================
     

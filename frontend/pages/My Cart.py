@@ -1,4 +1,5 @@
 import streamlit as st
+from api_client import api_client
 
 # Page config
 st.set_page_config(page_title="My Cart", page_icon="🛒", layout="wide")
@@ -297,7 +298,36 @@ with col_summary:
                 "edited": item["question"]
             }
             st.session_state.papers[target_paper]["questions"].append(new_question)
-        
+
+        # --- Create backend assembly (store in DB) ---
+        paper_info = st.session_state.papers[target_paper]
+        question_ids = [q["id"] for q in paper_info["questions"]]  # Local IDs (temporary)
+
+        with st.spinner("Creating assembly in backend..."):
+            token = st.session_state.get("access_token")
+            if token:
+                api_client.set_token(token)
+                response = api_client.create_assembly(
+                    title=target_paper,
+                    description=f"{paper_info.get('course_code', '')} {paper_info.get('type', '')}",
+                    question_ids=question_ids
+                )
+            else:
+                st.error("⚠️ You are not authenticated. Please login again.")
+                st.stop()
+            response = api_client.create_assembly(
+                title=target_paper,
+                description=f"{paper_info.get('course_code', '')} {paper_info.get('type', '')}",
+                question_ids=question_ids
+            )
+
+        if response.get("success"):
+            new_assembly_id = response["assembly_id"]
+            st.session_state.papers[target_paper]["assembly_id"] = new_assembly_id
+            st.success(f"✅ Assembly created! ID: {new_assembly_id}")
+        else:
+            st.error(response.get("error", "Failed to create assembly. Please check server logs."))
+            
         # Clear cart after adding
         num_added = len(st.session_state.cart_items)
         st.session_state.cart_items = []

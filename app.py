@@ -364,12 +364,15 @@ def bootstrap():
         
         # assemblies table for exams
         db.session.execute(text("""
+        DROP TABLE IF EXISTS assemblies;
+                                
         CREATE TABLE IF NOT EXISTS assemblies (
           id TEXT PRIMARY KEY,
           title TEXT,
-          course TEXT,
+          description TEXT,
           created_by TEXT,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP                      
         );
         """))
 

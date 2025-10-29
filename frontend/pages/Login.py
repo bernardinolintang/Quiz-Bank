@@ -1,5 +1,6 @@
 import streamlit as st
 import time
+from api_client import api_client
 
 # Page config
 st.set_page_config(page_title="Login - QuizArena", page_icon=":stadium:", layout="wide")
@@ -75,9 +76,11 @@ with col2:
                     time.sleep(1)
                     
                     # Demo: Check credentials (replace with real authentication)
-                    if email and password:  # Replace with actual check
+                    login_response = api_client.login(email, password)
+                    if login_response.get("success"):  # Replace with actual check
                         st.session_state.logged_in = True
                         st.session_state.user_email = email
+                        st.session_state.access_token = login_response.get("token")
                         st.success("✅ Login successful! Redirecting...")
                         time.sleep(1)
                         st.switch_page("Homepage.py")  

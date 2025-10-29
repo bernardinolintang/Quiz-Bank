@@ -1,4 +1,5 @@
 import streamlit as st
+from api_client import api_client
 
 st.set_page_config(page_title="Assembly", layout="wide")
 
@@ -181,10 +182,46 @@ with col2:
     st.markdown("#### Export Options")
     export_formats = st.multiselect("Choose export format:", ["PDF", "QTI XƒML", "LaTeX", "RMD"])
     if st.button("⬇️ Export Paper"):
-        if export_formats:
-            st.success(f"Exported as: {', '.join(export_formats)}")
+        if not export_formats:
+            st.warning("Please select at least one format.")
         else:
-            st.warning("Please select valid format")
+            paper_info = st.session_state.papers[selected_paper]
+            assembly_id = paper_info.get("assembly_id")
+            if not assembly_id:
+                # Create backend assembly first
+                question_ids = [q["id"] for q in st.session_state.questions]
+                result = api_client.create_assembly(title=selected_paper, question_ids=question_ids)
+                
+                if result.get("error"):
+                    st.error(f"Failed to create assembly: {result['error']}")
+                else:
+                    assembly_id = result.get("assembly_id")
+                    st.session_state.papers[selected_paper]["assembly_id"] = assembly_id
+                    st.success(f"Created backend assembly with ID {assembly_id}")
+
+            if assembly_id:
+                assembly_id = int(assembly_id)
+                token = st.session_state.get("access_token")  # if you store JWT in session_state
+                for fmt in export_formats:
+                    fmt_param = fmt.lower()
+                    if fmt_param == "qti xƒml":
+                        fmt_param = "qti"
+
+                    with st.spinner(f"Exporting {selected_paper} as {fmt_param.upper()}..."):
+                        file_data, mime_type, error = api_client.export_assembly(assembly_id, fmt_param, token)
+                        if error:
+                            st.error(error)
+
+                        if file_data:
+                            ext = "pdf" if fmt_param == "pdf" else "xml" if fmt_param == "qti" else "md"
+                            filename = f"{selected_paper}.{ext}"
+                            st.download_button(
+                                label=f"⬇️ Download {fmt_param.upper()}",
+                                data=file_data,
+                                file_name=filename,
+                                mime=mime_type,
+                                key=f"download_{fmt_param}"
+                            )
 
     # st.info("Live preview of your paper will appear here.")
     # st.markdown("---")
