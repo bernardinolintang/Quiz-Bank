@@ -3,7 +3,21 @@ import time
 from datetime import datetime
 
 # Page config
-st.set_page_config(page_title="Sign Up - QuizArena", page_icon=":stadium:", layout="wide",)
+st.set_page_config(
+    page_title="Sign Up - QuizArena", 
+    page_icon=":stadium:", 
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+# Add CSS to completely hide sidebar
+st.markdown("""
+    <style>
+        [data-testid="stSidebar"] {
+            display: none;
+        }
+    </style>
+""", unsafe_allow_html=True)
 
 # Create two columns
 col1, col2 = st.columns(2)
@@ -123,10 +137,10 @@ with col2:
                     time.sleep(1)
                     
                     # Navigate to login page
-                    st.switch_page("pages/Login.py")
+                    st.switch_page("Login.py")
     
     # Login link
     st.markdown("---")
     st.write("Already have an account?")
     if st.button("Login", use_container_width=True):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")

@@ -2,7 +2,21 @@ import streamlit as st
 import time
 
 # Page config
-st.set_page_config(page_title="Login - QuizArena", page_icon=":stadium:", layout="wide")
+st.set_page_config(
+    page_title="Login - QuizArena", 
+    page_icon=":stadium:", 
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+# Add CSS to completely hide sidebar
+st.markdown("""
+    <style>
+        [data-testid="stSidebar"] {
+            display: none;
+        }
+    </style>
+""", unsafe_allow_html=True)
 
 # Check if just signed up
 if st.session_state.get('signup_success', False):
@@ -80,7 +94,7 @@ with col2:
                         st.session_state.user_email = email
                         st.success("✅ Login successful! Redirecting...")
                         time.sleep(1)
-                        st.switch_page("Homepage.py")  
+                        st.switch_page("pages/Homepage.py")  
                     else:
                         st.error("❌ Invalid credentials")
     
