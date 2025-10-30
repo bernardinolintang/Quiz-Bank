@@ -3,6 +3,42 @@ import streamlit as st
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Home", page_icon="🏠",layout="wide")
 
+st.markdown("""
+    <style>
+        [data-testid="stSidebar"][aria-expanded="true"] > div:first-child {
+            
+        }
+    </style>
+""", unsafe_allow_html=True)
+
+# --- SIDEBAR ---
+with st.sidebar:
+    st.title("📚 QuizArena")
+    st.markdown("---")
+    
+    if st.button("🏠 Homepage", use_container_width=True):
+        st.switch_page("pages/Homepage.py")
+    
+    if st.button("🔍 Question Shopping", use_container_width=True):
+        st.switch_page("pages/Shop.py")
+
+    if st.button("🛒 My Cart", use_container_width=True):
+        st.switch_page("pages/My Cart.py")
+    
+    if st.button("📋 Assembly", use_container_width=True):
+        st.switch_page("pages/Assembly.py")
+    
+    if st.button("👤 My Profile", use_container_width=True):
+        st.switch_page("pages/My Profile.py")
+    
+
+    
+        st.markdown("---")
+        
+    if st.button("🚪 Logout", use_container_width=True):
+        st.session_state.logged_in = False
+        st.switch_page("Login.py")
+
 # --- HEADER ---
 st.markdown("<h1 style='text-align:center;'>Quiz Bank Portal</h1>", unsafe_allow_html=True)
 st.divider()

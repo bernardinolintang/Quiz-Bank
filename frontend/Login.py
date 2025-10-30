@@ -9,6 +9,8 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+st.session_state.logged_in = False
+
 # Add CSS to completely hide sidebar
 st.markdown("""
     <style>
@@ -47,22 +49,6 @@ with col1:
 # Right column - Login Form
 with col2:
     st.title("Login")
-    
-    # Social login buttons
-    st.subheader("Other login options:")
-    col_social1, col_social2 = st.columns(2)
-
-    # TODO: Implement social logins but not a priority at all
-
-    with col_social1:
-        if st.button("🔵 Login with NUS", use_container_width=True):
-            st.info("NUS login not implemented yet")
-    with col_social2:
-        if st.button("🔴 Login with Microsoft", use_container_width=True):
-            st.info("Microsoft login not implemented yet")
-    
-    st.markdown("**or**")
-    
     # Login form
     # TODO: Implement proper authentication and security measures + password retrieval
     with st.form("login_form"):
