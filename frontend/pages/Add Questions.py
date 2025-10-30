@@ -1,10 +1,10 @@
 import streamlit as st
 
-st.set_page_config(page_title="Manage Questions", layout="wide")
-st.title("Manage Questions")
+st.set_page_config(page_title="Add Questions", layout="wide")
+st.title("Add Questions")
 
 
-st.markdown("### Choose how you'd like to manage your questions:")
+st.markdown("### Choose how you'd like to add questions to your bank:")
 
 col1, col2 = st.columns([1, 1])
 

@@ -15,10 +15,10 @@ with col1:
     c1, c2 = st.columns(2)
 
     with c1:
-        st.markdown("### 📝 Create Questions")
-        st.write("Type | Upload File | Take picture")
-        if st.button("➕ Create New"):
-            st.switch_page("pages/Create Questions.py")
+        st.markdown("### 📝 Add Questions")
+        st.write("Upload files or create new questions from scratch")
+        if st.button("➕ Add Questions"):
+            st.switch_page("pages/Add Questions.py")
 
     with c2:
         st.markdown("### 🛒 Question Shopping")

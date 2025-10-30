@@ -5,17 +5,28 @@ import time
 
 def add_to_cart(question):
     """Adds a question to the shopping cart if not already present (Guest enabled)."""
-    # Ensure shopping_cart exists in session state
-    if 'shopping_cart' not in st.session_state:
-        st.session_state.shopping_cart = []
+    # Ensure cart_items exists in session state (shared with My Cart page)
+    if 'cart_items' not in st.session_state:
+        st.session_state.cart_items = []
 
-    # Use question ID check for consistency, though question object check is also viable
-    question_id = question['id']
-    if question_id not in [item['id'] for item in st.session_state.shopping_cart]:
-        st.session_state.shopping_cart.append(question)
-        st.toast(f"Q{question_id} added to Cart!", icon='🛒')
-    else:
-        st.toast(f"Q{question_id} is already in the Cart.", icon='❌')
+    # Normalize the question payload to match cart expectations
+    q_id = question.get('id')
+    cart_ids = [item.get('id') for item in st.session_state.cart_items]
+
+    if q_id in cart_ids:
+        st.toast(f"Q{q_id} is already in the Cart.", icon='❌')
+        time.sleep(0.1)
+        return
+
+    cart_entry = {
+        "id": q_id,
+        "type": question.get('type') or question.get('q_type') or "Unknown",
+        "difficulty": question.get('difficulty') or "Medium",
+        "question": question.get('question') or question.get('text') or question.get('content') or ""
+    }
+
+    st.session_state.cart_items.append(cart_entry)
+    st.toast(f"Q{q_id} added to Cart!", icon='🛒')
     time.sleep(0.1)
 
 def remove_bookmark(question_id):
@@ -33,18 +44,22 @@ def display_bookmarked_card(question):
     # Use st.container directly for a full-width list item
     with st.container(border=True):
         # Full question details are shown
-        st.markdown(f"**Q{question['id']}:** {question['text']}")
-        st.caption(f"Topic: {question['topic']} | Difficulty: {question['difficulty']}")
+        q_id = question.get('id', 'N/A')
+        q_text = question.get('text') or question.get('question') or question.get('content') or ''
+        st.markdown(f"Q{q_id}: {q_text}")
+        topic = question.get('topic', '')
+        difficulty = question.get('difficulty', '')
+        st.caption(f"Topic: {topic} | Difficulty: {difficulty}")
         
         col_btn1, col_btn2 = st.columns(2)
         
         # Remove Bookmark button - NOW ENABLED for all
-        if col_btn1.button("❌ Remove Bookmark", key=f"unbookmark_{question['id']}", use_container_width=True):
-            remove_bookmark(question['id'])
+        if col_btn1.button("❌ Remove Bookmark", key=f"unbookmark_{q_id}", use_container_width=True):
+            remove_bookmark(q_id)
             st.rerun() # Rerun to update the list immediately
             
         # Add to Cart button text changed to "Move to Cart"
-        if col_btn2.button("🛒 Move to Cart", key=f"cart_from_bookmark_{question['id']}", use_container_width=True, type="primary"):
+        if col_btn2.button("🛒 Move to Cart", key=f"cart_from_bookmark_{q_id}", use_container_width=True, type="primary"):
             add_to_cart(question)
             st.rerun() # Rerun to acknowledge the cart change
 
@@ -53,7 +68,7 @@ st.set_page_config(page_title="Bookmarks - QuizArena", page_icon="⭐", layout="
 
 # Info message for guests, noting the session-only nature of the data   
 if not st.session_state.get('logged_in', False):
-    st.info("💡 You are browsing **Session Bookmarks**. Your items are saved in your current browser session only.", icon="ℹ️")
+    st.info("💡 You are browsing Session Bookmarks. Your items are saved in your current browser session only.", icon="ℹ️")
     if st.button("Login to Permanently Save Bookmarks", type="primary"):
         st.switch_page("pages/Login.py")
 
