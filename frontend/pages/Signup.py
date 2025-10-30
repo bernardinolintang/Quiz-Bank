@@ -1,6 +1,7 @@
 import streamlit as st
 import time
 from datetime import datetime
+from api_client import api_client
 
 # Page config
 st.set_page_config(page_title="Sign Up - QuizArena", page_icon=":stadium:", layout="wide",)
@@ -106,24 +107,36 @@ with col2:
                 for error in errors:
                     st.error(error)
             else:
-                # Your signup logic here (save to database, etc.)
+                
+                # Call backend signup API
                 with st.spinner("Creating your account..."):
-                    time.sleep(1.5)
-                    
-                    # Simulate successful signup
-                    # In real app: user_id = create_user(first_name, last_name, username, email, password, dob, institution)
-                    
-                    st.success("✅ Account created successfully!")
-                    
-                    # Store info in session state for login page
-                    st.session_state.signup_success = True
-                    st.session_state.signup_email = email
-                    st.session_state.signup_name = f"{first_name} {last_name}"
-                    
-                    time.sleep(1)
-                    
-                    # Navigate to login page
-                    st.switch_page("pages/Login.py")
+                    try:
+                        dob_str = dob.isoformat() if dob else None
+                        resp = api_client.signup(
+                            first_name=first_name,
+                            last_name=last_name,
+                            username=username,
+                            email=email,
+                            password=password,
+                            dob=dob_str,
+                            institution=institution,
+                        )
+
+                        if resp.get("success"):
+                            st.success("✅ Account created successfully!")
+
+                            # Store info in session state for login page
+                            st.session_state.signup_success = True
+                            st.session_state.signup_email = email
+                            st.session_state.signup_name = f"{first_name} {last_name}"
+
+                            time.sleep(1)
+                            st.switch_page("pages/Login.py")
+                        else:
+                            err = resp.get("error") or resp.get("message") or "Signup failed."
+                            st.error(f"❌ {err}")
+                    except Exception as e:
+                        st.error(f"❌ Signup error: {e}")
     
     # Login link
     st.markdown("---")
