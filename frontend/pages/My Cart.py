@@ -17,16 +17,11 @@ if 'papers' not in st.session_state:
     st.session_state.papers = {
         "Paper A": {
             "status": "unfinished",
-            "questions": [
-                {"id": "Obp2Wzmu-DBLf-YCko-0JON-Fy7BlJCI7BYS", "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
-                {"id": "2hsshLWY-gcj3-yAum-9kyP-CNqPfKZKYjEP", "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
-            ]
+            "questions": []
         },
         "Paper B": {
             "status": "unfinished",
-            "questions": [
-                {"id": "4b18YOqz-aVPF-12VY-IjC4-R0rx8EvL9XYB", "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
-            ]
+            "questions": []
         },
         "Paper C": {
             "status": "finished",
@@ -42,38 +37,7 @@ if 'papers' not in st.session_state:
 # Initialize cart in session state if it doesn't exist
 # TODO: In real app, cart would be populated from database or persistent storage
 if 'cart_items' not in st.session_state:
-    st.session_state.cart_items = [
-        {
-            "id": "e24pTMRk-Y5Ui-tsxX-CaCx-jeUoAQYRXTZf",
-            "type": "Multiple Choice",
-            "difficulty": "Medium",
-            "question": "Which of the following describes the process of photosynthesis?"
-        },
-        {
-            "id": "G46muVRu-rLqr-es35-10BI-5aDBfgoLAGSJ",
-            "type": "Short Answer",
-            "difficulty": "Hard",
-            "question": "Explain Newton's third law of motion and provide an example."
-        },
-        {
-            "id": "P8J8vRK4-CiVn-7Prz-ngFe-zqBfTgCs1YKr",
-            "type": "Short Answer",
-            "difficulty": "Medium",
-            "question": "State the principle of conservation of energy."
-        },
-        {
-            "id": "ro9U88rl-mVnm-lZjT-egVy-CLyZWhKYx7Dd",
-            "type": "True/False",
-            "difficulty": "Easy",
-            "question": "True or False: The capital of France is Berlin."
-        },
-        {
-            "id": "g1wlECsd-MdiJ-Cb9Z-JXaF-BYL150ZSU05V",
-            "type": "Short Answer",
-            "difficulty": "Medium",
-            "question": "Calculate the area of a circle with a radius of 5 cm. (Use π = 3.14)"
-        }
-    ]
+    st.session_state.cart_items = []
 
 # Sidebar
 with st.sidebar:

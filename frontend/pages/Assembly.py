@@ -12,16 +12,11 @@ if 'papers' not in st.session_state:
     st.session_state.papers = {
         "Paper A": {
             "status": "unfinished",
-            "questions": [
-                {"id": 1, "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
-                {"id": 2, "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
-            ]
+            "questions": []
         },
         "Paper B": {
             "status": "unfinished",
-            "questions": [
-                {"id": 3, "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
-            ]
+            "questions": []
         },
         "Paper C": {
             "status": "finished",
