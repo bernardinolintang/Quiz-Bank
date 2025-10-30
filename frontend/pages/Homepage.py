@@ -39,7 +39,7 @@ with col1:
     c1, c2 = st.columns(2)
 
     with c1:
-        st.markdown("### 📝 Create Questions")
+        st.markdown("### 📝 Add/Create Questions")
         st.write("Type | Upload File | Take picture")
         if st.button("➕ Add New"):
             st.switch_page("pages/Add Questions.py")
@@ -60,7 +60,7 @@ with col1:
             st.switch_page("pages/Bookmark.py")
 
     with c4:
-        st.markdown("### 📄 Assemble Papers")
+        st.markdown("### 📄 Edit Papers")
         st.write("Recently worked-on drafts:")
         st.markdown("🅐 Midterm 1\n\n🅑 Capstone Quiz\n\n🅒 Mock Exam\n\n🅓 Final Paper")
         if st.button("📄 View Workspace page"):
