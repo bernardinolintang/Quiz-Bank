@@ -12,9 +12,12 @@ flask-cors
 Flask-Migrate
 psycopg2-binary
 pytest
+WeasyPrint
+requests
 
 # Multi-format file processing
 PyPDF2
 beautifulsoup4
 pytesseract
 Pillow
+markdown

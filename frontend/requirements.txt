@@ -1,3 +1,7 @@
 streamlit
 requests
 python-dotenv
+pypdfium2
+pandas
+pdfplumber
+datetime

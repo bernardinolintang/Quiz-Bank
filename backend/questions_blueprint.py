@@ -8,6 +8,10 @@ import os
 from zipfile import ZipFile
 from typing import List, Dict, Any
 import json
+try:
+    import requests
+except Exception:
+    requests = None
 
 bp = Blueprint('questions', __name__, url_prefix='/api/questions')
 
@@ -74,64 +78,128 @@ def ingest_zip():
                         except Exception as e:
                             err = str(e)
 
-                    rec = {
-                        'id': str(uuid.uuid4()),
-                        'title': os.path.splitext(os.path.basename(name))[0],
-                        'course': meta.get(os.path.basename(name), {}).get('course'),
-                        'q_type': None,
-                        'content': content,
-                        'file_path': tf,
-                        'ext': os.path.splitext(name)[1].lower(),
-                        'tags': None,
-                        'difficulty': meta.get(os.path.basename(name), {}).get('difficulty'),
-                        'times_used': 0,
-                        'last_used': None,
-                        'created_by': None,
-                    }
-
-                    if upsert_question:
-                        ok = upsert_question(rec)
-                        if ok:
-                            inserted.append(rec['id'])
+                    # If we have a parser that can split a file into multiple
+                    # question dicts, use it and insert each resulting question.
+                    try:
+                        if parse_question_from_text and content:
+                            parsed = parse_question_from_text(content, os.path.splitext(name)[1].lstrip('.'))
                         else:
-                            updated.append(rec['id'])
+                            parsed = None
+                    except Exception:
+                        parsed = None
+
+                    def _make_rec_from_parsed(pdict, base_fname):
+                        return {
+                            'id': str(uuid.uuid4()),
+                            'title': pdict.get('title') or os.path.splitext(os.path.basename(base_fname))[0],
+                            'course': pdict.get('course') or meta.get(os.path.basename(base_fname), {}).get('course'),
+                            'q_type': pdict.get('q_type'),
+                            'content': json.dumps(pdict) if isinstance(pdict, dict) else str(pdict),
+                            'file_path': tf,
+                            'ext': os.path.splitext(name)[1].lower(),
+                            'tags': pdict.get('tags'),
+                            'difficulty': pdict.get('difficulty') or meta.get(os.path.basename(base_fname), {}).get('difficulty'),
+                            'times_used': 0,
+                            'last_used': None,
+                            'created_by': None,
+                        }
+
+                    if parsed:
+                        # parsed may be a single dict or a list
+                        to_insert = parsed if isinstance(parsed, list) else [parsed]
+                        for p in to_insert:
+                            rec = _make_rec_from_parsed(p, name)
+                            if upsert_question:
+                                ok = upsert_question(rec)
+                                if ok:
+                                    inserted.append(rec['id'])
+                                else:
+                                    updated.append(rec['id'])
+                            else:
+                                try:
+                                    current_app.db.session.execute(text(
+                                        'INSERT INTO questions (id, title, course, q_type, content, file_path, ext, tags, difficulty, times_used, last_used) VALUES (:id, :title, :course, :q_type, :content, :file_path, :ext, :tags, :difficulty, :times_used, :last_used)'
+                                    ), {
+                                        'id': rec['id'],
+                                        'title': rec['title'],
+                                        'course': rec.get('course'),
+                                        'q_type': rec.get('q_type'),
+                                        'content': rec.get('content'),
+                                        'file_path': rec.get('file_path'),
+                                        'ext': rec.get('ext'),
+                                        'tags': rec.get('tags'),
+                                        'difficulty': rec.get('difficulty'),
+                                        'times_used': rec.get('times_used', 0),
+                                        'last_used': rec.get('last_used')
+                                    })
+                                    current_app.db.session.commit()
+                                    inserted.append(rec['id'])
+                                except Exception as e:
+                                    try:
+                                        current_app.db.session.rollback()
+                                    except Exception:
+                                        pass
+                                    try:
+                                        with open(tf + '.json', 'w', encoding='utf8') as w:
+                                            import json as _j
+                                            _j.dump(rec, w)
+                                        inserted.append(rec['id'])
+                                    except Exception:
+                                        errors.append({'file': name, 'error': str(e)})
                     else:
-                        # fallback: persist into the questions table so background
-                        # workers (similarity) can find the record. If DB insert
-                        # fails for any reason, fall back to writing a JSON file.
-                        try:
-                            # Use the same minimal schema as bootstrap() created
-                            # (use module-level current_app imported at top)
-                            current_app.db.session.execute(text(
-                                'INSERT INTO questions (id, title, course, q_type, content, file_path, ext, tags, difficulty, times_used, last_used) VALUES (:id, :title, :course, :q_type, :content, :file_path, :ext, :tags, :difficulty, :times_used, :last_used)'
-                            ), {
-                                'id': rec['id'],
-                                'title': rec['title'],
-                                'course': rec.get('course'),
-                                'q_type': rec.get('q_type'),
-                                'content': rec.get('content'),
-                                'file_path': rec.get('file_path'),
-                                'ext': rec.get('ext'),
-                                'tags': rec.get('tags'),
-                                'difficulty': rec.get('difficulty'),
-                                'times_used': rec.get('times_used', 0),
-                                'last_used': rec.get('last_used')
-                            })
-                            current_app.db.session.commit()
-                            inserted.append(rec['id'])
-                        except Exception as e:
-                            try:
-                                current_app.db.session.rollback()
-                            except Exception:
-                                pass
-                            # fallback to JSON file when DB insert fails
-                            try:
-                                with open(tf + '.json', 'w', encoding='utf8') as w:
-                                    import json
-                                    json.dump(rec, w)
+                        rec = {
+                            'id': str(uuid.uuid4()),
+                            'title': os.path.splitext(os.path.basename(name))[0],
+                            'course': meta.get(os.path.basename(name), {}).get('course'),
+                            'q_type': None,
+                            'content': content,
+                            'file_path': tf,
+                            'ext': os.path.splitext(name)[1].lower(),
+                            'tags': None,
+                            'difficulty': meta.get(os.path.basename(name), {}).get('difficulty'),
+                            'times_used': 0,
+                            'last_used': None,
+                            'created_by': None,
+                        }
+
+                        if upsert_question:
+                            ok = upsert_question(rec)
+                            if ok:
                                 inserted.append(rec['id'])
-                            except Exception:
-                                errors.append({'file': name, 'error': str(e)})
+                            else:
+                                updated.append(rec['id'])
+                        else:
+                            try:
+                                current_app.db.session.execute(text(
+                                    'INSERT INTO questions (id, title, course, q_type, content, file_path, ext, tags, difficulty, times_used, last_used) VALUES (:id, :title, :course, :q_type, :content, :file_path, :ext, :tags, :difficulty, :times_used, :last_used)'
+                                ), {
+                                    'id': rec['id'],
+                                    'title': rec['title'],
+                                    'course': rec.get('course'),
+                                    'q_type': rec.get('q_type'),
+                                    'content': rec.get('content'),
+                                    'file_path': rec.get('file_path'),
+                                    'ext': rec.get('ext'),
+                                    'tags': rec.get('tags'),
+                                    'difficulty': rec.get('difficulty'),
+                                    'times_used': rec.get('times_used', 0),
+                                    'last_used': rec.get('last_used')
+                                })
+                                current_app.db.session.commit()
+                                inserted.append(rec['id'])
+                            except Exception as e:
+                                try:
+                                    current_app.db.session.rollback()
+                                except Exception:
+                                    pass
+                                try:
+                                    with open(tf + '.json', 'w', encoding='utf8') as w:
+                                        import json as _j
+                                        _j.dump(rec, w)
+                                    inserted.append(rec['id'])
+                                except Exception:
+                                    errors.append({'file': name, 'error': str(e)})
+                    # (handled above) either parsed insertion or single rec insertion
 
                 except Exception as e:
                     errors.append({'file': name, 'error': str(e)})
@@ -313,38 +381,59 @@ def upload_multi_format():
         # Handle other file formats
         elif ext in ['.html', '.htm', '.docx', '.r', '.txt', '.md']:
             if extract_any_file and parse_question_from_text:
-                text, error = extract_any_file(dest)
+                extracted_text, error = extract_any_file(dest)
                 if error:
                     return jsonify({'error': error}), 400
-                
-                # Parse question from text
-                question_dict = parse_question_from_text(text, ext[1:])
-                
-                qid = str(uuid.uuid4())
-                content_payload = {
-                    'stem_md': question_dict.get('stem_md', ''),
-                    'explanation_md': question_dict.get('explanation_md', ''),
-                    'source_format': ext[1:],
-                    'source_file': filename
-                }
-                
-                question_data = {
-                    'id': qid,
-                    'title': question_dict.get('title', filename)[:200],
-                    'course': question_dict.get('course', 'Imported')[:100],
-                    'q_type': question_dict.get('q_type', 'Essay'),
-                    'difficulty': question_dict.get('difficulty', 3),
-                    'tags': question_dict.get('tags', ext[1:]),
-                    'content': json.dumps(content_payload),
-                    'times_used': 0
-                }
-                
-                current_app.db.session.execute(text(
-                    'INSERT INTO questions (id, title, course, q_type, difficulty, tags, content, times_used, created_at) '
-                    'VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, :times_used, CURRENT_TIMESTAMP)'
-                ), question_data)
-                current_app.db.session.commit()
-                inserted.append(qid)
+
+                try:
+                    parsed = parse_question_from_text(extracted_text, ext[1:])
+                except Exception as e:
+                    # Don't fail the whole upload if parsing heuristics blow up.
+                    # Log the exception for debugging and fall back to using the
+                    # raw extracted text as a single-question payload.
+                    log.exception('parse_question_from_text failed; falling back to raw content')
+                    parsed = None
+
+                # Normalize parsed into an iterable of question dicts. If parsing
+                # returned None (or failed), create a single fallback question using
+                # the raw extracted text to ensure the upload proceeds.
+                to_process = parsed if isinstance(parsed, list) else ([parsed] if parsed is not None else None)
+                if to_process is None:
+                    p = {
+                        'title': os.path.splitext(filename)[0],
+                        'course': 'Imported',
+                        'q_type': 'Essay',
+                        'difficulty': 3,
+                        'tags': ext[1:],
+                        'stem_md': extracted_text[:2000] if extracted_text else ''
+                    }
+                    to_process = [p]
+                for p in to_process:
+                    qid = str(uuid.uuid4())
+                    content_payload = {
+                        'stem_md': p.get('stem_md', ''),
+                        'explanation_md': p.get('explanation_md', ''),
+                        'source_format': ext[1:],
+                        'source_file': filename
+                    }
+
+                    question_data = {
+                        'id': qid,
+                        'title': p.get('title', filename)[:200],
+                        'course': p.get('course', 'Imported')[:100],
+                        'q_type': p.get('q_type', 'Essay'),
+                        'difficulty': p.get('difficulty', 3),
+                        'tags': p.get('tags', ext[1:]),
+                        'content': json.dumps(content_payload),
+                        'times_used': 0
+                    }
+
+                    current_app.db.session.execute(text(
+                        'INSERT INTO questions (id, title, course, q_type, difficulty, tags, content, times_used, created_at) '
+                        'VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, :times_used, CURRENT_TIMESTAMP)'
+                    ), question_data)
+                    current_app.db.session.commit()
+                    inserted.append(qid)
             else:
                 return jsonify({'error': 'File extraction not available'}), 500
         
@@ -374,10 +463,39 @@ def upload_multi_format():
                                 raise Exception(f"PDF processing error: {pdf_error}")
                         elif file_ext in ['.html', '.htm', '.docx', '.r'] and extract_any_file:
                             extracted_text, extract_error = extract_any_file(tf)
-                            if not extract_error:
-                                content_str = json.dumps({'stem_md': extracted_text[:1000], 'full_text': extracted_text})
-                            else:
+                            if extract_error:
                                 raise Exception(f"Text extraction error: {extract_error}")
+
+                            # Parse into one or more questions
+                            try:
+                                parsed = parse_question_from_text(extracted_text, file_ext.lstrip('.')) if parse_question_from_text else None
+                            except Exception:
+                                parsed = None
+
+                            if parsed:
+                                items = parsed if isinstance(parsed, list) else [parsed]
+                                for p in items:
+                                    qid = str(uuid.uuid4())
+                                    question_data = {
+                                        'id': qid,
+                                        'title': p.get('title', os.path.splitext(os.path.basename(name))[0])[:200],
+                                        'course': p.get('course', 'Imported'),
+                                        'q_type': p.get('q_type', 'Essay'),
+                                        'difficulty': p.get('difficulty', 3),
+                                        'tags': p.get('tags', file_ext.lstrip('.')),
+                                        'content': json.dumps({'stem_md': p.get('stem_md', '')[:1000], 'full_text': extracted_text}),
+                                        'times_used': 0
+                                    }
+                                    current_app.db.session.execute(text(
+                                        'INSERT INTO questions (id, title, course, q_type, difficulty, tags, content, times_used, created_at) '
+                                        'VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, :times_used, CURRENT_TIMESTAMP)'
+                                    ), question_data)
+                                    current_app.db.session.commit()
+                                    inserted.append(qid)
+                                # skip the generic content_str path since we've inserted items
+                                content_str = None
+                            else:
+                                content_str = json.dumps({'stem_md': extracted_text[:1000], 'full_text': extracted_text})
                         else:
                             content_str = json.dumps({'stem_md': f'Imported from {name}'})
                         
@@ -417,3 +535,4 @@ def upload_multi_format():
     except Exception as e:
         log.error(f'Error in upload_multi_format: {str(e)}')
         return jsonify({'error': str(e)}), 500
+

@@ -5,7 +5,7 @@ Handles all HTTP requests from Streamlit frontend to Flask backend
 
 import requests
 import os
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
 
 # Backend API base URL
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
@@ -18,6 +18,23 @@ class APIClient:
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
         self.token = None
+        # Build a list of candidate base URLs to try when DNS/host resolution fails.
+        # This helps when the frontend is run on the host (localhost) but was
+        # previously configured to call the Docker service hostname like "backend".
+        env_base = os.getenv("API_BASE_URL")
+        candidates = [self.base_url]
+        if env_base and env_base not in candidates:
+            candidates.append(env_base.rstrip("/"))
+        # Common container/host aliases
+        for alt in [
+            "http://backend:8000",
+            "http://host.docker.internal:8000",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        ]:
+            if alt not in candidates:
+                candidates.append(alt)
+        self._candidates = candidates
     
     def set_token(self, token: str):
         """Set authentication token"""
@@ -376,31 +393,10 @@ class APIClient:
         Returns:
             dict: {'success': bool, 'inserted': int, 'question_ids': [...], 'errors': [...]}
         """
-        url = f"{self.base_url}/api/questions/upload"
-        
+        url_path = "/api/questions/upload"
         try:
-            if file:
-                # Multipart file upload
-                files = {'file': file}
-                response = self.session.post(url, files=files)
-            elif questions:
-                # JSON payload
-                if isinstance(questions, list):
-                    data = {"questions": questions}
-                else:
-                    data = questions
-                response = self.session.post(url, json=data)
-            else:
-                return {"error": "No file or questions provided"}
-            
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            if hasattr(e, 'response') and e.response is not None:
-                try:
-                    return e.response.json()
-                except:
-                    return {"error": f"Server error: {e.response.status_code}"}
+            return self._post_with_fallback(url_path, file=file, json_payload=(None if file else (questions if not isinstance(questions, list) else {"questions": questions})))
+        except Exception as e:
             return {"error": str(e)}
     
     def upload_multi_format(self, file) -> Dict[str, Any]:
@@ -413,20 +409,54 @@ class APIClient:
         Returns:
             dict: {'success': bool, 'inserted': int, 'question_ids': [...], 'errors': [...]}
         """
-        url = f"{self.base_url}/api/questions/upload_multi_format"
-        
+        url_path = "/api/questions/upload_multi_format"
         try:
-            files = {'file': file}
-            response = self.session.post(url, files=files)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            if hasattr(e, 'response') and e.response is not None:
-                try:
-                    return e.response.json()
-                except:
-                    return {"error": f"Server error: {e.response.status_code}"}
+            return self._post_with_fallback(url_path, file=file)
+        except Exception as e:
             return {"error": str(e)}
+
+    def _post_with_fallback(self, path: str, file=None, json_payload=None, timeout: int = 60) -> Dict[str, Any]:
+        """Try POSTing to a list of candidate base URLs until one succeeds.
+
+        Args:
+            path: API path starting with '/'
+            file: file object for multipart upload
+            json_payload: JSON body for application/json POSTs
+            timeout: request timeout in seconds
+
+        Returns:
+            Parsed JSON response from the first successful candidate.
+        """
+        last_err = None
+        for base in self._candidates:
+            url = base.rstrip('/') + path
+            try:
+                if file:
+                    files = {'file': file}
+                    resp = self.session.post(url, files=files, timeout=timeout)
+                else:
+                    resp = self.session.post(url, json=json_payload, timeout=timeout)
+                resp.raise_for_status()
+                # adopt the working base for future calls
+                self.base_url = base
+                return resp.json()
+            except requests.exceptions.RequestException as e:
+                last_err = e
+                # try next candidate after rewinding file if needed
+                try:
+                    file.seek(0)
+                except Exception:
+                    pass
+                continue
+        # If none succeeded, raise the last exception (or return a normalized error)
+        if last_err is not None:
+            if hasattr(last_err, 'response') and last_err.response is not None:
+                try:
+                    return last_err.response.json()
+                except Exception:
+                    return {"error": f"Server error: {getattr(last_err, 'response', '')}"}
+            return {"error": str(last_err)}
+        return {"error": "Unknown error while posting to backend"}
     
     def update_question(self, question_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
         """Update a question"""
@@ -556,6 +586,161 @@ class APIClient:
                 except:
                     return {"error": f"Server error: {e.response.status_code}"}
             return {"error": str(e)}
+    
+    # ================== User Courses API ==================
+    
+    def get_user_courses(self) -> Dict[str, Any]:
+        """
+        Get current user's course list
+        
+        Returns:
+            dict: {'courses': [...], 'count': int}
+        """
+        url = f"{self.base_url}/api/users/me/courses"
+        
+        try:
+            response = self.session.get(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            return {"courses": [], "count": 0, "error": str(e)}
+    
+    def add_user_course(self, course_code: str, semester: str, status: str = "To Be Taught") -> Dict[str, Any]:
+        """
+        Add a course to user's list
+        
+        Args:
+            course_code: Module code (e.g., DSA3101)
+            semester: Semester string (e.g., "AY23/24 Sem 1")
+            status: One of "Completed", "In Progress", "To Be Taught"
+        
+        Returns:
+            dict: {'success': bool, 'course': {...}}
+        """
+        url = f"{self.base_url}/api/users/me/courses"
+        data = {
+            "course_code": course_code,
+            "semester": semester,
+            "status": status
+        }
+        
+        try:
+            response = self.session.post(url, json=data)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def update_user_course(self, course_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Update a course in user's list
+        
+        Args:
+            course_id: Course record ID
+            updates: Dict with optional keys: course_code, semester, status
+        
+        Returns:
+            dict: {'success': bool, 'course': {...}}
+        """
+        url = f"{self.base_url}/api/users/me/courses/{course_id}"
+        
+        try:
+            response = self.session.put(url, json=updates)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def delete_user_course(self, course_id: str) -> Dict[str, Any]:
+        """
+        Delete a course from user's list
+        
+        Args:
+            course_id: Course record ID
+        
+        Returns:
+            dict: {'success': bool}
+        """
+        url = f"{self.base_url}/api/users/me/courses/{course_id}"
+        
+        try:
+            response = self.session.delete(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def get_nusmods_modules(self) -> Dict[str, Any]:
+        """
+        Fetch filtered module codes from NUSMods API
+        Returns modules starting with DSA, DSE, DSS, or ST
+        
+        Returns:
+            dict: {'modules': [...], 'count': int}
+        """
+        url = f"{self.base_url}/api/nusmods/modules"
+        
+        try:
+            response = self.session.get(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            return {"modules": [], "count": 0, "error": str(e)}
+        
+    
+    # ================== Export Assembly ==================    
+    def export_assembly(self, assembly_id: int, export_format: str) -> Tuple[Optional[bytes], Optional[str], Optional[str]]:
+        """
+        Export an assembly in a given format.
+
+        Args:
+            assembly_id (int): The assembly ID to export.
+            export_format (str): One of "pdf", "markdown", or "qti".
+
+        Returns:
+            (file_data, mime_type, error_message)
+        """
+        url = f"{self.base_url}/api/assemblies/{assembly_id}/export"
+        params = {"format": export_format.lower()}
+
+        headers = {"Authorization": f"Bearer {self.token}"}
+
+        try:
+            response = self.session.get(url, params=params)
+
+            if response.status_code != 200:
+                try:
+                    msg = response.json().get("error", response.text)
+                except Exception:
+                    msg = response.text
+                return None, None, msg
+
+            if export_format == "pdf":
+                return response.content, "application/pdf", None
+            elif export_format == "markdown":
+                return response.text, "text/markdown", None
+            elif export_format in ("qti", "xml"):
+                return response.text, "application/xml", None
+            else:
+                return None, None, f"Unsupported format: {export_format}"
+
+        except requests.exceptions.RequestException as e:
+            return None, None, str(e)
     
     # ================== Health Check ==================
     

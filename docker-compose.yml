@@ -3,7 +3,7 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_DB: quizbank
+      POSTGRES_DB: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     volumes:
@@ -11,10 +11,10 @@ services:
     ports:
       - "5432:5432"
     healthcheck:                                       
-      test: ["CMD-SHELL", "pg_isready -U postgres -d quizbank || exit 1"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres || exit 1"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
     restart: unless-stopped
 
   backend:
@@ -23,19 +23,21 @@ services:
       - ./:/app:rw
       - ./frontend/build:/app/frontend/build:ro
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
       - FLASK_HOST=0.0.0.0
       - FLASK_PORT=8000
-      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/quizbank
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/postgres
       - JWT_SECRET=please-change-me
       - STREAMLIT_MODE=1
       - DB_HOST=db
-      - DB_NAME=quizbank
+      - DB_NAME=postgres
       - DB_USER=postgres
       - DB_PASS=postgres
       - CORS_ORIGINS=http://localhost:8501
       - FLASK_ENV=production
+      - DB_STARTUP_TIMEOUT=90
     ports:
       - "8000:8000"
     healthcheck:
@@ -58,7 +60,7 @@ services:
       - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
     volumes:
       - ./frontend:/app
-    command: streamlit run Home.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    command: streamlit run Homepage.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
     healthcheck: 
       test: ["CMD-SHELL", "wget -qO- http://localhost:8501/ >/dev/null 2>&1 || exit 1"]
       interval: 10s
