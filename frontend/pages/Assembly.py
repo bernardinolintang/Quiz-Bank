@@ -69,9 +69,9 @@ else:
     # Fallback to default if paper not found
     if "questions" not in st.session_state:
         st.session_state.questions = [
-            {"id": 1, "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
-            {"id": 2, "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
-            {"id": 3, "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
+            {"id": "Obp2Wzmu-DBLf-YCko-0JON-Fy7BlJCI7BYS", "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
+            {"id": "2hsshLWY-gcj3-yAum-9kyP-CNqPfKZKYjEP", "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
+            {"id": "4b18YOqz-aVPF-12VY-IjC4-R0rx8EvL9XYB", "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
         ]
 
 # josh: Clear the selected_paper_for_assembly flag after using it once
@@ -200,7 +200,6 @@ with col2:
                     st.success(f"Created backend assembly with ID {assembly_id}")
 
             if assembly_id:
-                assembly_id = int(assembly_id)
                 token = st.session_state.get("access_token")  # if you store JWT in session_state
                 for fmt in export_formats:
                     fmt_param = fmt.lower()
@@ -208,7 +207,7 @@ with col2:
                         fmt_param = "qti"
 
                     with st.spinner(f"Exporting {selected_paper} as {fmt_param.upper()}..."):
-                        file_data, mime_type, error = api_client.export_assembly(assembly_id, fmt_param, token)
+                        file_data, mime_type, error = api_client.export_assembly(assembly_id, fmt_param)
                         if error:
                             st.error(error)
 

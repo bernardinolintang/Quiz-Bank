@@ -18,14 +18,14 @@ if 'papers' not in st.session_state:
         "Paper A": {
             "status": "unfinished",
             "questions": [
-                {"id": 101, "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
-                {"id": 102, "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
+                {"id": "Obp2Wzmu-DBLf-YCko-0JON-Fy7BlJCI7BYS", "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
+                {"id": "2hsshLWY-gcj3-yAum-9kyP-CNqPfKZKYjEP", "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
             ]
         },
         "Paper B": {
             "status": "unfinished",
             "questions": [
-                {"id": 201, "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
+                {"id": "4b18YOqz-aVPF-12VY-IjC4-R0rx8EvL9XYB", "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
             ]
         },
         "Paper C": {
@@ -44,31 +44,31 @@ if 'papers' not in st.session_state:
 if 'cart_items' not in st.session_state:
     st.session_state.cart_items = [
         {
-            "id": 1,
+            "id": "e24pTMRk-Y5Ui-tsxX-CaCx-jeUoAQYRXTZf",
             "type": "Multiple Choice",
             "difficulty": "Medium",
             "question": "Which of the following describes the process of photosynthesis?"
         },
         {
-            "id": 2,
+            "id": "G46muVRu-rLqr-es35-10BI-5aDBfgoLAGSJ",
             "type": "Short Answer",
             "difficulty": "Hard",
             "question": "Explain Newton's third law of motion and provide an example."
         },
         {
-            "id": 3,
+            "id": "P8J8vRK4-CiVn-7Prz-ngFe-zqBfTgCs1YKr",
             "type": "Short Answer",
             "difficulty": "Medium",
             "question": "State the principle of conservation of energy."
         },
         {
-            "id": 4,
+            "id": "ro9U88rl-mVnm-lZjT-egVy-CLyZWhKYx7Dd",
             "type": "True/False",
             "difficulty": "Easy",
             "question": "True or False: The capital of France is Berlin."
         },
         {
-            "id": 5,
+            "id": "g1wlECsd-MdiJ-Cb9Z-JXaF-BYL150ZSU05V",
             "type": "Short Answer",
             "difficulty": "Medium",
             "question": "Calculate the area of a circle with a radius of 5 cm. (Use π = 3.14)"
@@ -282,18 +282,12 @@ with col_summary:
             # Use selected existing paper
             target_paper = selected_paper
         
-        # Convert cart items to question format for assembly
-        # Find the max ID in existing questions to avoid conflicts
-        max_id = 0
-        for paper in st.session_state.papers.values():
-            for q in paper["questions"]:
-                if q["id"] > max_id:
-                    max_id = q["id"]
-        
+         
         # Add cart items to target paper
-        for i, item in enumerate(st.session_state.cart_items):
+        for item in st.session_state.cart_items:
             new_question = {
-                "id": max_id + i + 1,
+                # FIX: Use the actual database ID (UUID string) from the cart item
+                "id": item["id"],  
                 "original": item["question"],
                 "edited": item["question"]
             }

@@ -603,6 +603,8 @@ class APIClient:
         url = f"{self.base_url}/api/assemblies/{assembly_id}/export"
         params = {"format": export_format.lower()}
 
+        headers = {"Authorization": f"Bearer {self.token}"}
+
         try:
             response = self.session.get(url, params=params)
 
