@@ -411,6 +411,20 @@ def bootstrap():
         CREATE INDEX IF NOT EXISTS idx_bookmarks_user ON bookmarks(user_id);
         """))
 
+        # user_courses table for instructor course tracking
+        db.session.execute(text("""
+        CREATE TABLE IF NOT EXISTS user_courses (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          course_code TEXT NOT NULL,
+          semester TEXT NOT NULL,
+          status TEXT CHECK (status IN ('Completed', 'In Progress', 'To Be Taught')) DEFAULT 'To Be Taught',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_courses_user_id ON user_courses(user_id);
+        """))
+
         # ensure commits
         db.session.commit()
 
@@ -1511,6 +1525,263 @@ def _generate_recommendation_reason(question: dict, user_profile: list) -> str:
     
     return " • ".join(reasons[:3])
 
+
+# ================== User Courses API ==================
+
+@app.route("/api/users/me/courses", methods=["GET"])
+def get_user_courses():
+    """Get current user's course list"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        rows = db.session.execute(text("""
+            SELECT id, course_code, semester, status, created_at, updated_at
+            FROM user_courses
+            WHERE user_id = :user_id
+            ORDER BY created_at DESC
+        """), {"user_id": user_id}).mappings().all()
+        
+        courses = [dict(row) for row in rows]
+        
+        return jsonify({
+            "courses": courses,
+            "count": len(courses)
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching user courses: {str(e)}")
+        return jsonify({"error": "Failed to fetch courses", "detail": str(e)}), 500
+
+
+@app.route("/api/users/me/courses", methods=["POST"])
+def add_user_course():
+    """Add a new course to user's list"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"error": "No data provided"}), 400
+        
+        course_code = data.get("course_code", "").strip()
+        semester = data.get("semester", "").strip()
+        status = data.get("status", "To Be Taught")
+        
+        if not course_code or not semester:
+            return jsonify({"error": "course_code and semester are required"}), 400
+        
+        if status not in ["Completed", "In Progress", "To Be Taught"]:
+            return jsonify({"error": "Invalid status. Must be Completed, In Progress, or To Be Taught"}), 400
+        
+        user_id = user["sub"]
+        course_id = str(uuid.uuid4())
+        
+        db.session.execute(text("""
+            INSERT INTO user_courses (id, user_id, course_code, semester, status, created_at, updated_at)
+            VALUES (:id, :user_id, :course_code, :semester, :status, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        """), {
+            "id": course_id,
+            "user_id": user_id,
+            "course_code": course_code,
+            "semester": semester,
+            "status": status
+        })
+        
+        db.session.commit()
+        
+        # Fetch the created record
+        row = db.session.execute(text("""
+            SELECT id, course_code, semester, status, created_at, updated_at
+            FROM user_courses WHERE id = :id
+        """), {"id": course_id}).mappings().first()
+        
+        return jsonify({
+            "success": True,
+            "course": dict(row)
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error adding user course: {str(e)}")
+        return jsonify({"error": "Failed to add course", "detail": str(e)}), 500
+
+
+@app.route("/api/users/me/courses/<course_id>", methods=["PUT"])
+def update_user_course(course_id):
+    """Update an existing course in user's list"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Check if course belongs to user
+        existing = db.session.execute(text("""
+            SELECT id FROM user_courses WHERE id = :id AND user_id = :user_id
+        """), {"id": course_id, "user_id": user_id}).first()
+        
+        if not existing:
+            return jsonify({"error": "Course not found"}), 404
+        
+        data = request.get_json()
+        if not data:
+            return jsonify({"error": "No data provided"}), 400
+        
+        # Build update query dynamically
+        updates = []
+        params = {"id": course_id, "user_id": user_id}
+        
+        if "course_code" in data:
+            updates.append("course_code = :course_code")
+            params["course_code"] = data["course_code"].strip()
+        
+        if "semester" in data:
+            updates.append("semester = :semester")
+            params["semester"] = data["semester"].strip()
+        
+        if "status" in data:
+            status = data["status"]
+            if status not in ["Completed", "In Progress", "To Be Taught"]:
+                return jsonify({"error": "Invalid status"}), 400
+            updates.append("status = :status")
+            params["status"] = status
+        
+        if not updates:
+            return jsonify({"error": "No fields to update"}), 400
+        
+        updates.append("updated_at = CURRENT_TIMESTAMP")
+        
+        query = f"UPDATE user_courses SET {', '.join(updates)} WHERE id = :id AND user_id = :user_id"
+        db.session.execute(text(query), params)
+        db.session.commit()
+        
+        # Fetch updated record
+        row = db.session.execute(text("""
+            SELECT id, course_code, semester, status, created_at, updated_at
+            FROM user_courses WHERE id = :id
+        """), {"id": course_id}).mappings().first()
+        
+        return jsonify({
+            "success": True,
+            "course": dict(row)
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error updating user course: {str(e)}")
+        return jsonify({"error": "Failed to update course", "detail": str(e)}), 500
+
+
+@app.route("/api/users/me/courses/<course_id>", methods=["DELETE"])
+def delete_user_course(course_id):
+    """Delete a course from user's list"""
+    user = current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        user_id = user["sub"]
+        
+        # Check if course belongs to user
+        existing = db.session.execute(text("""
+            SELECT id FROM user_courses WHERE id = :id AND user_id = :user_id
+        """), {"id": course_id, "user_id": user_id}).first()
+        
+        if not existing:
+            return jsonify({"error": "Course not found"}), 404
+        
+        db.session.execute(text("""
+            DELETE FROM user_courses WHERE id = :id AND user_id = :user_id
+        """), {"id": course_id, "user_id": user_id})
+        
+        db.session.commit()
+        
+        return jsonify({"success": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting user course: {str(e)}")
+        return jsonify({"error": "Failed to delete course", "detail": str(e)}), 500
+
+
+@app.route("/api/nusmods/modules", methods=["GET"])
+def get_nusmods_modules():
+    """
+    Fetch filtered module codes from NUSMods API
+    Returns only modules starting with DSA, DSE, DSS, or ST
+    Results are cached for 1 hour
+    """
+    try:
+        import requests
+        from datetime import datetime, timedelta
+        
+        # Check cache (simple in-memory cache)
+        cache_key = "nusmods_modules"
+        cache_expiry = "nusmods_modules_expiry"
+        
+        if hasattr(app, cache_key):
+            expiry = getattr(app, cache_expiry, None)
+            if expiry and datetime.now() < expiry:
+                return jsonify({
+                    "modules": getattr(app, cache_key),
+                    "cached": True
+                })
+        
+        # Fetch from NUSMods API
+        response = requests.get(
+            "https://api.nusmods.com/v2/2025-2026/moduleList.json",
+            timeout=10
+        )
+        response.raise_for_status()
+        
+        all_modules = response.json()
+        
+        # Filter for DSA, DSE, DSS, ST modules
+        filtered_modules = [
+            module["moduleCode"]
+            for module in all_modules
+            if module["moduleCode"].startswith(("DSA", "DSE", "DSS", "ST"))
+        ]
+        
+        # Sort alphabetically
+        filtered_modules.sort()
+        
+        # Cache for 1 hour
+        setattr(app, cache_key, filtered_modules)
+        setattr(app, cache_expiry, datetime.now() + timedelta(hours=1))
+        
+        return jsonify({
+            "modules": filtered_modules,
+            "count": len(filtered_modules),
+            "cached": False
+        })
+        
+    except requests.exceptions.RequestException as e:
+        logger.error(f"Error fetching NUSMods data: {str(e)}")
+        # Return fallback list if API fails
+        fallback_modules = [
+            "DSA1101", "DSA2101", "DSA3101", "DSA4101",
+            "DSE1101", "DSE2101", "DSE3101",
+            "DSS1101", "DSS2101", "DSS3101",
+            "ST1131", "ST2131", "ST2132", "ST3131", "ST3236"
+        ]
+        return jsonify({
+            "modules": fallback_modules,
+            "count": len(fallback_modules),
+            "error": "Using fallback list due to API error"
+        })
+    except Exception as e:
+        logger.error(f"Unexpected error in NUSMods endpoint: {str(e)}")
+        return jsonify({"error": "Failed to fetch modules", "detail": str(e)}), 500
+
+
 # ================== Upload Questions API ==================
 
 @app.route("/api/questions/upload", methods=["POST"])
@@ -2207,10 +2478,24 @@ def get_questions():
         return jsonify({"error": "Failed to fetch questions", "detail": str(e)}), 500
 
 if __name__ == "__main__":
+    # Ensure DB schema is created even if the app started just as DB became available.
+    # Retry bootstrap within the same DB startup timeout window.
     try:
-        bootstrap()
+        import time as _time
+        _deadline = _time.time() + int(os.getenv('DB_STARTUP_TIMEOUT', '30'))
+        while True:
+            try:
+                bootstrap()
+                break
+            except Exception as _e:
+                if _time.time() > _deadline:
+                    logger.warning(f"Bootstrap failed after timeout: {_e}")
+                    break
+                logger.info(f"Bootstrap not ready, retrying in 1s: {_e}")
+                _time.sleep(1)
     except Exception:
-        pass
+        # Last-resort: don't crash the process; routes may still function and later operations can create tables
+        logger.exception("Unexpected error running bootstrap")
 
     print("Registered routes:")
     for rule in sorted(app.url_map.iter_rules(), key=lambda r: str(r)):

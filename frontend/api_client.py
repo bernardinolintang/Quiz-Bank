@@ -586,6 +586,121 @@ class APIClient:
                 except:
                     return {"error": f"Server error: {e.response.status_code}"}
             return {"error": str(e)}
+    
+    # ================== User Courses API ==================
+    
+    def get_user_courses(self) -> Dict[str, Any]:
+        """
+        Get current user's course list
+        
+        Returns:
+            dict: {'courses': [...], 'count': int}
+        """
+        url = f"{self.base_url}/api/users/me/courses"
+        
+        try:
+            response = self.session.get(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            return {"courses": [], "count": 0, "error": str(e)}
+    
+    def add_user_course(self, course_code: str, semester: str, status: str = "To Be Taught") -> Dict[str, Any]:
+        """
+        Add a course to user's list
+        
+        Args:
+            course_code: Module code (e.g., DSA3101)
+            semester: Semester string (e.g., "AY23/24 Sem 1")
+            status: One of "Completed", "In Progress", "To Be Taught"
+        
+        Returns:
+            dict: {'success': bool, 'course': {...}}
+        """
+        url = f"{self.base_url}/api/users/me/courses"
+        data = {
+            "course_code": course_code,
+            "semester": semester,
+            "status": status
+        }
+        
+        try:
+            response = self.session.post(url, json=data)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def update_user_course(self, course_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Update a course in user's list
+        
+        Args:
+            course_id: Course record ID
+            updates: Dict with optional keys: course_code, semester, status
+        
+        Returns:
+            dict: {'success': bool, 'course': {...}}
+        """
+        url = f"{self.base_url}/api/users/me/courses/{course_id}"
+        
+        try:
+            response = self.session.put(url, json=updates)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def delete_user_course(self, course_id: str) -> Dict[str, Any]:
+        """
+        Delete a course from user's list
+        
+        Args:
+            course_id: Course record ID
+        
+        Returns:
+            dict: {'success': bool}
+        """
+        url = f"{self.base_url}/api/users/me/courses/{course_id}"
+        
+        try:
+            response = self.session.delete(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    return e.response.json()
+                except:
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+    
+    def get_nusmods_modules(self) -> Dict[str, Any]:
+        """
+        Fetch filtered module codes from NUSMods API
+        Returns modules starting with DSA, DSE, DSS, or ST
+        
+        Returns:
+            dict: {'modules': [...], 'count': int}
+        """
+        url = f"{self.base_url}/api/nusmods/modules"
+        
+        try:
+            response = self.session.get(url)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            return {"modules": [], "count": 0, "error": str(e)}
         
     
     # ================== Export Assembly ==================    
