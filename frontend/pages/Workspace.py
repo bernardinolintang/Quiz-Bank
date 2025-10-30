@@ -1,10 +1,25 @@
 import streamlit as st
 from api_client import api_client
 
-st.set_page_config(page_title="Assembly", layout="wide")
+st.set_page_config(page_title="Workspace", layout="wide")
+
+# --- SIDEBAR ---
+st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
+st.sidebar.page_link("pages/Shop.py", label="🔍 Question Shopping", help='Browse and purchase questions')
+st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
+st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
+st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
+st.sidebar.page_link("pages/Bookmark.py", label="🔖 Bookmarks", help='View your bookmarked questions')
+st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
+
+st.sidebar.markdown("---")
+
+if st.sidebar.button("🚪 Logout", use_container_width=True):
+    st.session_state.logged_in = False
+    st.switch_page("Login.py")
 
 # --- HEADER ---
-st.markdown("<h1 style='text-align:center;'>Assembly</h1>", unsafe_allow_html=True)
+st.markdown("<h1 style='text-align:center;'>Workspace</h1>", unsafe_allow_html=True)
 st.divider()
 
 ## josh: Initialize session state for papers if not already present
@@ -32,7 +47,7 @@ if 'papers' not in st.session_state:
 paper_names = list(st.session_state.papers.keys())
 
 # josh: Pre-select paper if coming from Cart page
-default_paper = st.session_state.get('selected_paper_for_assembly', paper_names[0])
+default_paper = st.session_state.get('selected_paper_for_workspace', paper_names[0])
 default_index = paper_names.index(default_paper) if default_paper in paper_names else 0
 
 
@@ -69,9 +84,9 @@ else:
             {"id": "4b18YOqz-aVPF-12VY-IjC4-R0rx8EvL9XYB", "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
         ]
 
-# josh: Clear the selected_paper_for_assembly flag after using it once
-if 'selected_paper_for_assembly' in st.session_state:
-    del st.session_state['selected_paper_for_assembly']
+# josh: Clear the selected_paper_for_workspace flag after using it once
+if 'selected_paper_for_workspace' in st.session_state:
+    del st.session_state['selected_paper_for_workspace']
 
 
 # --- MAIN LAYOUT ---

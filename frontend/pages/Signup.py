@@ -4,7 +4,12 @@ from datetime import datetime
 from api_client import api_client
 
 # Page config
-st.set_page_config(page_title="Sign Up - QuizArena", page_icon=":stadium:", layout="wide",)
+st.set_page_config(
+    page_title="Sign Up - QuizArena", 
+    page_icon=":stadium:", 
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
 
 # Create two columns
 col1, col2 = st.columns(2)
@@ -131,7 +136,7 @@ with col2:
                             st.session_state.signup_name = f"{first_name} {last_name}"
 
                             time.sleep(1)
-                            st.switch_page("pages/Login.py")
+                            st.switch_page("Login.py")
                         else:
                             err = resp.get("error") or resp.get("message") or "Signup failed."
                             st.error(f"❌ {err}")
@@ -142,4 +147,4 @@ with col2:
     st.markdown("---")
     st.write("Already have an account?")
     if st.button("Login", use_container_width=True):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")

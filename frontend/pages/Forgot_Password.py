@@ -2,7 +2,21 @@ import streamlit as st
 import time
 
 # Page config
-st.set_page_config(page_title="Forgot Password - QuizArena", page_icon="🎓", layout="wide")
+st.set_page_config(
+    page_title="Forgot Password - QuizArena", 
+    page_icon="🎓", 
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+# Add CSS to completely hide sidebar
+st.markdown("""
+    <style>
+        [data-testid="stSidebar"] {
+            display: none;
+        }
+    </style>
+""", unsafe_allow_html=True)
 
 # Create two columns
 col1, col2 = st.columns(2)
@@ -54,4 +68,4 @@ with col2:
     st.markdown("---")
     st.write("Remember your password?")
     if st.button("← Back to Login", use_container_width=True):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")

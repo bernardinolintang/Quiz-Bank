@@ -21,7 +21,7 @@ if (Test-Path $frontendPath) {
     Write-Host "Frontend will be at: http://localhost:8501" -ForegroundColor Green
     Write-Host "Press Ctrl+C to stop" -ForegroundColor Yellow
     Write-Host ""
-    streamlit run Homepage.py --server.port 8501 --server.address localhost
+    streamlit run Login.py --server.port 8501 --server.address localhost
 } else {
     Write-Host "Error: frontend directory not found" -ForegroundColor Red
     exit 1
