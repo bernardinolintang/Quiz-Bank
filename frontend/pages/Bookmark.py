@@ -70,7 +70,7 @@ st.set_page_config(page_title="Bookmarks - QuizArena", page_icon="⭐", layout="
 if not st.session_state.get('logged_in', False):
     st.info("💡 You are browsing Session Bookmarks. Your items are saved in your current browser session only.", icon="ℹ️")
     if st.button("Login to Permanently Save Bookmarks", type="primary"):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")
 
 # --- Main Layout ---
 col_sidebar, col_main = st.columns([1, 4])

@@ -7,7 +7,7 @@ st.set_page_config(page_title="My Cart", page_icon="🛒", layout="wide")
 if not st.session_state.get('logged_in', False):
     st.warning("⚠️ Please login to view your cart")
     if st.button("Go to Login"):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")
     st.stop()
 
 
@@ -106,7 +106,7 @@ with st.sidebar:
     
     if st.button("🚪 Logout"):
         st.session_state.logged_in = False
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")
 
 # Main header
 col_header1, col_header2, col_header3 = st.columns([2, 4, 2])

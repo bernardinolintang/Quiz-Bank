@@ -8,7 +8,7 @@ st.set_page_config(page_title="Search Questions - QuizBankPro", page_icon="🔍"
 if not st.session_state.get('logged_in', False):
     st.warning("⚠️ Please login to search questions")
     if st.button("Go to Login"):
-        st.switch_page("pages/Login.py")
+        st.switch_page("Login.py")
     st.stop()
 
 # --- Initialize Session State ---
