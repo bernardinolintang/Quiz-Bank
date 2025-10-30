@@ -10,15 +10,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Add CSS to completely hide sidebar
-st.markdown("""
-    <style>
-        [data-testid="stSidebar"] {
-            display: none;
-        }
-    </style>
-""", unsafe_allow_html=True)
-
 # Create two columns
 col1, col2 = st.columns(2)
 

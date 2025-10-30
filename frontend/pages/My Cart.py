@@ -3,7 +3,22 @@ import streamlit as st
 # Page config
 st.set_page_config(page_title="My Cart", page_icon="🛒", layout="wide")
 
-# Check if user is logged in
+# --- SIDEBAR ---
+st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
+st.sidebar.page_link("pages/Shop.py", label="🔍 Question Shopping", help='Browse and purchase questions')
+st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
+st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
+st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
+st.sidebar.page_link("pages/Bookmark.py", label="🔖 Bookmarks", help='View your bookmarked questions')
+st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
+
+st.sidebar.markdown("---")
+
+if st.sidebar.button("🚪 Logout", use_container_width=True):
+    st.session_state.logged_in = False
+    st.switch_page("Login.py")
+
+# Check if user is logged in (no need as of 31/10/25)
 if not st.session_state.get('logged_in', False):
     st.warning("⚠️ Please login to view your cart")
     if st.button("Go to Login"):
@@ -11,7 +26,7 @@ if not st.session_state.get('logged_in', False):
     st.stop()
 
 
-# Initialize papers in session state (shared with Assembly page)
+# Initialize papers in session state (shared with Workspace page)
 if 'papers' not in st.session_state:
     st.session_state.papers = {
         "Paper A": {
@@ -258,7 +273,7 @@ with col_summary:
     )
     
     if st.button(
-        "➕ Add to Paper & Go to Assembly", 
+        "➕ Add to Paper & Go to Workspace", 
         use_container_width=True, 
         type="primary", 
         disabled=not can_proceed
@@ -281,7 +296,7 @@ with col_summary:
             # Use selected existing paper
             target_paper = selected_paper
         
-        # Convert cart items to question format for assembly
+        # Convert cart items to question format for workspace
         # Find the max ID in existing questions to avoid conflicts
         max_id = 0
         for paper in st.session_state.papers.values():
@@ -302,15 +317,15 @@ with col_summary:
         num_added = len(st.session_state.cart_items)
         st.session_state.cart_items = []
         
-        # Store selected paper for Assembly page
-        st.session_state.selected_paper_for_assembly = target_paper
+        # Store selected paper for Workspace page
+        st.session_state.selected_paper_for_workspace = target_paper
         
         st.success(f"✅ Added {num_added} questions to {target_paper}!")
         st.balloons()
-        
-        # Redirect to Assembly page
-        st.switch_page("pages/Assembly.py")
-    
+
+        # Redirect to Workspace page
+        st.switch_page("pages/Workspace.py")
+
     # Show help text
     if len(st.session_state.cart_items) == 0:
         st.caption("Add questions to your cart to proceed")

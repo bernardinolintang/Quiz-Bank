@@ -11,33 +11,21 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
+
 # --- SIDEBAR ---
-with st.sidebar:
-    st.title("📚 QuizArena")
-    st.markdown("---")
-    
-    if st.button("🏠 Homepage", use_container_width=True):
-        st.switch_page("pages/Homepage.py")
-    
-    if st.button("🔍 Question Shopping", use_container_width=True):
-        st.switch_page("pages/Shop.py")
+st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
+st.sidebar.page_link("pages/Shop.py", label="🔍 Question Shopping", help='Browse and purchase questions')
+st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
+st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
+st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
+st.sidebar.page_link("pages/Bookmark.py", label="🔖 Bookmarks", help='View your bookmarked questions')
+st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
 
-    if st.button("🛒 My Cart", use_container_width=True):
-        st.switch_page("pages/My Cart.py")
-    
-    if st.button("📋 Assembly", use_container_width=True):
-        st.switch_page("pages/Assembly.py")
-    
-    if st.button("👤 My Profile", use_container_width=True):
-        st.switch_page("pages/My Profile.py")
-    
+st.sidebar.markdown("---")
 
-    
-        st.markdown("---")
-        
-    if st.button("🚪 Logout", use_container_width=True):
-        st.session_state.logged_in = False
-        st.switch_page("Login.py")
+if st.sidebar.button("🚪 Logout", use_container_width=True):
+    st.session_state.logged_in = False
+    st.switch_page("Login.py")
 
 # --- HEADER ---
 st.markdown("<h1 style='text-align:center;'>Quiz Bank Portal</h1>", unsafe_allow_html=True)
@@ -53,8 +41,8 @@ with col1:
     with c1:
         st.markdown("### 📝 Create Questions")
         st.write("Type | Upload File | Take picture")
-        if st.button("➕ Create New"):
-            st.switch_page("pages/Create Questions.py")
+        if st.button("➕ Add New"):
+            st.switch_page("pages/Add Questions.py")
 
     with c2:
         st.markdown("### 🛒 Question Shopping")
@@ -75,8 +63,8 @@ with col1:
         st.markdown("### 📄 Assemble Papers")
         st.write("Recently worked-on drafts:")
         st.markdown("🅐 Midterm 1\n\n🅑 Capstone Quiz\n\n🅒 Mock Exam\n\n🅓 Final Paper")
-        if st.button("📄 View Assembly page"):
-            st.switch_page("pages/Assembly.py")
+        if st.button("📄 View Workspace page"):
+            st.switch_page("pages/Workspace.py")
 
 # ---- RIGHT PANEL (User Statistics) ----
 with col2:
