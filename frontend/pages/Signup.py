@@ -33,21 +33,7 @@ with col1:
 # Right column - Signup Form
 with col2:
     st.title("Sign Up")
-    # TODO: Implement social signups but not a priority at all
 
-    # Social signup buttons
-    st.subheader("Other signup options:")
-    col_social1, col_social2 = st.columns(2)
-    with col_social1:
-        
-        if st.button("🔵 Sign up with NUS", use_container_width=True):
-            st.info("NUS signup not implemented yet")
-    with col_social2:
-        if st.button("🔴 Sign up with Microsoft", use_container_width=True):
-            st.info("Microsoft signup not implemented yet")
-    
-    st.markdown("**or**")
-    
     # Signup form
     with st.form("signup_form"):
         # Name fields
