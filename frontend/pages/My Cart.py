@@ -54,40 +54,6 @@ if 'papers' not in st.session_state:
 if 'cart_items' not in st.session_state:
     st.session_state.cart_items = []
 
-# Sidebar
-with st.sidebar:
-    st.title("📚 QuizArena")
-    st.markdown("---")
-    
-    if st.button("📊 Homepage", use_container_width=True):
-        st.switch_page("pages/Homepage.py")
-
-    if st.button("🔍 Shop for Questions", use_container_width=True):
-        st.switch_page("pages/Question_Shopping.py")
-        # TODO: Connect to Pari's Question Shopping page
-    
-    if st.button("📝 Create Questions", use_container_width=True):
-        st.info("Create Questions page coming soon!")
-        # TODO: Connect to Create Questions page
-    
-    if st.button(" My Profile", use_container_width=True):
-        st.info("My Profile page coming soon!")
-        # TODO: Connect to My Profile page
-
-    if st.button("Documentation", use_container_width=True):
-        st.info("Documentation page coming soon!")
-        # TODO: Connect to Documentation page
-
-    if st.button("My Bookmarks", use_container_width=True):
-        st.info("My Bookmarks page coming soon!")
-        # TODO: Connect to My Bookmarks page
-
-    st.markdown("---")
-    
-    if st.button("🚪 Logout"):
-        st.session_state.logged_in = False
-        st.switch_page("Login.py")
-
 # Main header
 col_header1, col_header2, col_header3 = st.columns([2, 4, 2])
 
