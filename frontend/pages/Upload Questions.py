@@ -138,5 +138,8 @@ else:
                 if fetched:
                     st.session_state.questions = fetched
 
+            # Signal other pages (e.g., Shop) to refresh from backend instead of using cached session questions
+            st.session_state.refresh_questions = True
+
             time.sleep(0.5)
             st.switch_page("pages/Question Selection.py")

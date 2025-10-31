@@ -1,5 +1,7 @@
 import streamlit as st
 import time
+import json
+from api_client import api_client
 
 # --- Page Setup ---
 st.set_page_config(page_title="Search Questions - QuizBankPro", page_icon="🔍", layout="wide")
@@ -33,73 +35,62 @@ if 'cart_items' not in st.session_state:
 if 'bookmarks' not in st.session_state:
     st.session_state.bookmarks = set()  # (not used directly anymore, but safe to keep)
 
-# --- Initialize Questions in Session State ---
-if "questions" not in st.session_state:
-    st.session_state.questions = [
-        {
-            "id": 101,
-            "type": "Multiple Choice",
-            "difficulty": "Medium",
-            "question": "Which of the following describes the process of photosynthesis?",
-            "course": "Biology 101",
-            "concept": "Plant Biology",
-            "is_bookmarked": False
-        },
-        {
-            "id": 102,
-            "type": "Short Answer",
-            "difficulty": "Hard",
-            "question": "Explain Newton's third law of motion and provide an example.",
-            "course": "Physics 201",
-            "concept": "Classical Mechanics",
-            "is_bookmarked": False
-        },
-        {
-            "id": 103,
-            "type": "Short Answer",
-            "difficulty": "Medium",
-            "question": "State the principle of conservation of energy.",
-            "course": "Physics 201",
-            "concept": "Energy",
-            "is_bookmarked": False
-        },
-        {
-            "id": 104,
-            "type": "True/False",
-            "difficulty": "Easy",
-            "question": "True or False: The capital of France is Berlin.",
-            "course": "Geography 101",
-            "concept": "European Geography",
-            "is_bookmarked": False
-        },
-        {
-            "id": 105,
-            "type": "Multiple Choice",
-            "difficulty": "Medium",
-            "question": "What is the derivative of x² with respect to x?",
-            "course": "Calculus 101",
-            "concept": "Differentiation",
-            "is_bookmarked": False
-        },
-        {
-            "id": 106,
-            "type": "Short Answer",
-            "difficulty": "Hard",
-            "question": "Explain the difference between correlation and causation.",
-            "course": "Statistics 201",
-            "concept": "Statistical Analysis",
-            "is_bookmarked": False
-        },
-        {
-            "id": 107,
-            "type": "Multiple Choice",
-            "difficulty": "Easy",
-            "question": "What is 2 + 2?",
-            "course": "Math 101",
-            "concept": "Basic Arithmetic",
-            "is_bookmarked": False
-        }
-    ]
+
+# --- Helper function to convert DB question to UI format ---
+def convert_question_format(db_question):
+    """Convert database question format to UI format"""
+    # Parse content JSON
+    content = {}
+    try:
+        if db_question.get('content'):
+            content = json.loads(db_question['content'])
+    except (json.JSONDecodeError, TypeError):
+        content = {}
+    
+    # Map difficulty from numeric (1-5) to text
+    difficulty_map = {
+        "1": "Easy",
+        "2": "Easy-Medium", 
+        "3": "Medium",
+        "4": "Hard",
+        "5": "Very Hard"
+    }
+    difficulty_str = str(db_question.get('difficulty', '3'))
+    difficulty = difficulty_map.get(difficulty_str, "Medium")
+    
+    return {
+        "id": db_question['id'],
+        "type": db_question.get('q_type', 'Multiple Choice'),
+        "difficulty": difficulty,
+        "question": content.get('stem_md', db_question.get('title', 'Untitled Question')),
+        "course": db_question.get('course', 'Unknown Course'),
+        "concept": content.get('concept', 'General'),
+        "is_bookmarked": False
+    }
+
+
+# --- Always fetch latest questions from API (avoid stale session cache) ---
+try:
+    response = api_client.get_questions(size=100)  # Get up to 100 questions
+
+    if 'error' in response:
+        st.error(f"⚠️ Failed to load questions: {response['error']}")
+        # Keep previous questions if any; else fallback to empty list
+        if 'questions' not in st.session_state:
+            st.session_state.questions = []
+    else:
+        # Convert API response to UI format
+        st.session_state.questions = [
+            convert_question_format(q) for q in response.get('items', [])
+        ]
+
+    # Reset refresh flag if it was set by another page
+    st.session_state.refresh_questions = False
+
+except Exception as e:
+    st.error(f"⚠️ Error loading questions: {str(e)}")
+    if 'questions' not in st.session_state:
+        st.session_state.questions = []
 
 # --- Helper Functions ---
 def is_in_cart(question_id):
