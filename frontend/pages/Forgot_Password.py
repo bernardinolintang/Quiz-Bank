@@ -1,5 +1,6 @@
 import streamlit as st
 import time
+from api_client import api_client 
 
 # Page config
 st.set_page_config(
@@ -41,28 +42,50 @@ with col1:
 # Right column - Forgot Password Form
 with col2:
     st.title("Forgot Password")
-    st.write("Enter your email to retrieve your password")
+    st.write("Enter your email to reset your password")
     
     st.markdown("---")
     
     # Forgot password form
+
     with st.form("forgot_password_form"):
-        email = st.text_input("Email / Username*", placeholder="Enter your email or username")
-        
-        submit = st.form_submit_button("Retrieve Password", use_container_width=True, type="primary")
+        email_or_username = st.text_input("Email*", placeholder="Enter your email or username")
+        new_password = st.text_input("New Password*", type="password", placeholder="Enter your new password")   
+        cfm_password = st.text_input("Confirm New Password*", type="password", placeholder="Re-enter your new password")   
+                
+        submit = st.form_submit_button("Reset Password", use_container_width=True, type="primary")
         
         if submit:
-            if not email:
-                st.error("⚠️ Please enter your email or username")
+            if not email_or_username or not new_password or not cfm_password:
+                st.error("⚠️ Please enter all fields.")
+            if new_password != cfm_password:
+                st.error("⚠️ New password and confirmation do not match.")
             else:
-                # Your password reset logic here
-                # In real app: send_password_reset_email(email)
+                # 1. Prepare data payload
+                data = {
+                    "email": email_or_username,
+                    "new_password": new_password
+                }
                 
-                with st.spinner("Sending reset link..."):
-                    time.sleep(1.5)
+                # 2. Call the backend API (Assuming api_client.post is available)
+                with st.spinner("Processing password reset..."):
                     
-                    st.success(f"✅ Password reset link has been sent to **{email}**")
-                    st.info("📧 Please check your email inbox (and spam folder) for the reset link.")
+                    response = api_client.direct_reset_password(
+                    email = email_or_username,
+                    new_password = new_password
+                    )
+                    
+                    
+                    if response.get("success"):
+                        st.success(f"✅ {response['message']}")
+                        st.info("You can now log in with your new password!")
+                        # Redirect to login page after success
+                        time.sleep(1)
+                        st.switch_page("Login.py")
+                    else:
+                        # This should be the 'User not found' or 'An error occurred' generic message
+                        st.error(f"❌ Failed to reset password: {response.get('error', response.get('message', 'Check backend logs.'))}")
+    # Back to login link
     
     # Back to login link
     st.markdown("---")

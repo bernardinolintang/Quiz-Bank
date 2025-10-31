@@ -87,7 +87,7 @@ class APIClient:
     
     def login(self, email_or_username: str, password: str) -> Dict[str, Any]:
         """
-        Login with email/username and password
+        Login with email and password
         
         Returns:
             dict: Response with 'success', 'token', and 'user' fields
@@ -119,6 +119,44 @@ class APIClient:
                 except:
                     return {"error": f"Server error: {e.response.status_code}"}
             return {"error": str(e)}
+        
+    def direct_reset_password(self, email: str, new_password: str) -> Dict[str, Any]:
+        """
+        Directly resets the password using the email/username and new password.
+        Used for the simplified development-only workflow.
+        
+        Args:
+            email_or_username (str): The user's email or username.
+            new_password (str): The new password to set.
+            
+        Returns:
+            dict: Response with 'success' and 'message' fields.
+        """
+        # Note: We still hit the same endpoint, but with the necessary data.
+        url = f"{self.base_url}/auth/reset-password"
+        
+        # The backend expects 'email' or 'username' and 'new_password'
+        data = {
+            "email": email, 
+            "new_password": new_password
+        }
+        
+        try:
+            response = self.session.post(url, json=data)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.ConnectionError:
+            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running."}
+        except requests.exceptions.RequestException as e:
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    # Return error from backend if available
+                    return e.response.json()
+                except:
+                    # Return generic status code error
+                    return {"error": f"Server error: {e.response.status_code}"}
+            return {"error": str(e)}
+
     
     def reset_password(self, email: str) -> Dict[str, Any]:
         """

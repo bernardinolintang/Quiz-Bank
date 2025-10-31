@@ -428,6 +428,10 @@ def bootstrap():
         # ensure commits
         db.session.commit()
 
+
+
+
+
 def _try_load_file(path: pathlib.Path) -> bool:
     if not path.exists():
         return False
@@ -742,37 +746,63 @@ def auth_login():
         logger.error("Login error: %s", e, exc_info=True)
         return jsonify({"error": "An error occurred during login. Please try again."}), 500
 
+
 @app.route("/auth/reset-password", methods=["POST"])
 def auth_reset_password():
-    """Send password reset email"""
-    data = request.get_json(silent=True)
-    if not data:
-        data = request.form.to_dict() if request.form else {}
-    
-    email = (data.get("email") or "").strip().lower()
-    
-    if not email:
-        return jsonify({"error": "Email required"}), 400
-    
-    # Check if user exists
-    user = db.session.execute(
-        text("SELECT id, email FROM users WHERE LOWER(email) = :email"),
-        {"email": email}
-    ).mappings().first()
-    
-    if not user:
-        # For security, don't reveal if email exists
-        return jsonify({
-            "success": True,
-            "message": "If an account with that email exists, a password reset link has been sent"
-        })
-    
-    # In production: Generate reset token and send email
-    # For now, just return success
-    return jsonify({
-        "success": True,
-        "message": "Password reset link has been sent to your email"
-    })
+    """Reset password directly using email/username and new password"""
+    try:
+        # ... (Extraction and Validation code is fine, no change needed there) ...
+        data = request.get_json(silent=True)
+        if not data:
+            data = request.form.to_dict() if request.form else {}
+        
+        email_or_username = (data.get("email") or data.get("username") or "").strip().lower()
+        new_password = (data.get("new_password") or "").strip()
+        
+        if not email_or_username or not new_password:
+            return jsonify({"error": "Missing email/username or new password"}), 400
+
+        # Find user
+        user = db.session.execute(
+            text("SELECT id FROM users WHERE LOWER(email) = :login OR LOWER(username) = :login"),
+            {"login": email_or_username}
+        ).mappings().first()
+        
+        if not user:
+            logger.warning("Password reset attempt for non-existent user: %s", email_or_username)
+            return jsonify({"error": "User not found."}), 404
+        
+        # Hash the new password
+        logger.info("Resetting password for user: %s", email_or_username)
+        new_hash = hash_password(new_password)
+        
+        # --- Start Transaction Scope ---
+        try:
+            # Update the database
+            db.session.execute(text("""
+                UPDATE users SET password_hash = :new_hash, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :user_id
+            """), {"new_hash": new_hash, "user_id": user["id"]})
+            
+            db.session.commit() # COMMIT IS HERE
+            
+            return jsonify({
+                "success": True,
+                "message": "Password updated successfully."
+            })
+            
+        except Exception as db_e:
+            # Catch DB-specific errors (like bad data type, constraint violation)
+            db.session.rollback()
+            logger.error("DB Update failed (Rolling back): %s", db_e, exc_info=True)
+            return jsonify({"error": "Database failed to save the new password."}), 500
+
+    except Exception as e:
+        # Catch general errors (e.g., hash_password failing)
+        logger.error("General Password reset error: %s", e, exc_info=True)
+        return jsonify({"error": "An internal error occurred during password reset."}), 500
+
+
 
 @app.route("/api/users/me", methods=["GET"])
 def get_current_user():
