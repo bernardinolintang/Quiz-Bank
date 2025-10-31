@@ -14,7 +14,7 @@ st.set_page_config(page_title="Upload Questions", layout="wide")
 
 # --- SIDEBAR ---
 st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
-st.sidebar.page_link("pages/Shop.py", label="🔍 Question Shopping", help='Browse and purchase questions')
+st.sidebar.page_link("pages/Shop.py", label="🔍 Shop", help='Browse and purchase questions')
 st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
 st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
 st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
@@ -122,11 +122,15 @@ else:
                                 'content': content_raw,
                                 'stem': stem,
                                 'text': stem,  # compatibility with Shop/other pages
-                                'q_type': q.get('q_type'),
-                                'course': q.get('course'),
+                                'question': stem,  # standardized key for question text
+                                'type': q.get('q_type') or 'Essay',  # standardized as 'type'
+                                'q_type': q.get('q_type'),  # keep for backend compatibility
+                                'course': q.get('course') or 'Imported',
+                                'concept': q.get('tags') or 'General',  # map tags to concept
                                 'tags': q.get('tags'),
                                 'difficulty': q.get('difficulty') or 'Medium',
-                                'answer': q.get('answer') or ''
+                                'answer': q.get('answer') or '',
+                                'is_bookmarked': False  # initialize bookmark state
                             })
                     except Exception:
                         pass

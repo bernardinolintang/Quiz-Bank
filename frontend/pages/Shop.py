@@ -6,7 +6,7 @@ st.set_page_config(page_title="Search Questions - QuizBankPro", page_icon="🔍"
 
 # --- SIDEBAR ---
 st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
-st.sidebar.page_link("pages/Shop.py", label="🔍 Question Shopping", help='Browse and purchase questions')
+st.sidebar.page_link("pages/Shop.py", label="🔍 Shop", help='Browse and purchase questions')
 st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
 st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
 st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
@@ -221,9 +221,9 @@ for question in questions:
         # --- Metadata Row ---
         col_tags1, col_tags2, col_tags3 = st.columns([2, 2, 2])
         with col_tags1:
-            st.caption(f"📖 {question.get('course', '')}")
+            st.caption(f"📖 {question.get('course', 'Unknown Course')}")
         with col_tags2:
-            st.caption(f"🏷️ {question.get('concept', '')}")
+            st.caption(f"🏷️ {question.get('concept', question.get('tags', 'General'))}")
         with col_tags3:
             difficulty_label = question.get("difficulty", "Medium")
             if difficulty_label == 'Easy':
@@ -234,8 +234,13 @@ for question in questions:
                 st.error(f"🔴 {difficulty_label}")
 
         # --- Main Question Text ---
-        st.markdown(f"Type: {question.get('type', '')}")
-        st.markdown(f"### {question.get('question', '')}")
+        # Support both 'type' and 'q_type' keys for compatibility
+        question_type = question.get('type') or question.get('q_type') or 'Unknown'
+        st.markdown(f"Type: {question_type}")
+        
+        # Support multiple possible keys for question text
+        question_text = question.get('question') or question.get('text') or question.get('stem') or question.get('title') or 'No question text available'
+        st.markdown(f"### {question_text}")
 
         # --- Action Row ---
         col_bookmark, col_cart, col_spacer, col_details = st.columns([1, 1.5, 3, 1])
@@ -252,11 +257,14 @@ for question in questions:
                 st.success("✓ In Cart")
             else:
                 if st.button("🛒 Add to Cart", key=f"add_{qid}", use_container_width=True, type="primary"):
+                    # Use standardized keys with fallbacks
+                    cart_type = question.get('type') or question.get('q_type') or 'Unknown'
+                    cart_question = question.get('question') or question.get('text') or question.get('stem') or question.get('title') or ''
                     success = add_to_cart(
                         qid,
-                        question.get('type', ''),
+                        cart_type,
                         question.get('difficulty', 'Medium'),
-                        question.get('question', '')
+                        cart_question
                     )
                     if success:
                         st.success("✅ Added to cart!")
@@ -266,9 +274,10 @@ for question in questions:
         with col_details:
             with st.expander("ℹ️ Details"):
                 st.markdown(f"ID: Q{qid}")
-                st.markdown(f"Course: {question.get('course', '')}")
-                st.markdown(f"Concept: {question.get('concept', '')}")
-                st.markdown(f"Type: {question.get('type', '')}")
+                st.markdown(f"Course: {question.get('course', 'Unknown Course')}")
+                st.markdown(f"Concept: {question.get('concept', question.get('tags', 'General'))}")
+                detail_type = question.get('type') or question.get('q_type') or 'Unknown'
+                st.markdown(f"Type: {detail_type}")
                 st.markdown(f"Difficulty: {question.get('difficulty', 'Medium')}")
                 st.markdown("Last Used: 3 months ago")
                 st.markdown("Times Used: 12")
