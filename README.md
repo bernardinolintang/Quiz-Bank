@@ -14,9 +14,16 @@
   - `POST /metrics/recompute_difficulty` (weighted avg → easy/medium/hard; stores in `calibrated_difficulty` and updates `questions.difficulty`).
 - History: `question_revisions` (scaffold) + `usage_log`.
 
-## Run
+## Instructions to Run
+
+1. Open Docker Desktop
+2. Open Windows Powershell (on Windows)
+3. Navigate to the project folder:
 ```bash
-export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
-export JWT_SECRET=change-me
-pip install -r requirements.txt
-python app.py
+cd path\to\folder\dsa3101-2510-quiz-bank-4
+```
+4. Build and run the container:
+```bash
+docker compose up --build
+```
+5. Open localhost:8501 on browser
