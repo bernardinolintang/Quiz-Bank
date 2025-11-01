@@ -157,32 +157,7 @@ class APIClient:
                     return {"error": f"Server error: {e.response.status_code}"}
             return {"error": str(e)}
 
-    
-    def reset_password(self, email: str) -> Dict[str, Any]:
-        """
-        Request password reset
-        
-        Returns:
-            dict: Response with 'success' and 'message' fields
-        """
-        url = f"{self.base_url}/auth/reset-password"
-        data = {"email": email}
-        
-        try:
-            response = self.session.post(url, json=data)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.ConnectionError:
-            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running (python app.py)."}
-        except requests.exceptions.Timeout:
-            return {"error": "⏱️ Request timed out. Backend is not responding."}
-        except requests.exceptions.RequestException as e:
-            if hasattr(e, 'response') and e.response is not None:
-                try:
-                    return e.response.json()
-                except:
-                    return {"error": f"Server error: {e.response.status_code}"}
-            return {"error": str(e)}
+
     
     # ================== User Profile ==================
     
@@ -742,7 +717,7 @@ class APIClient:
         
     
     # ================== Export Assembly ==================    
-    def export_assembly(self, assembly_id: int, export_format: str) -> Tuple[Optional[bytes], Optional[str], Optional[str]]:
+    def export_assembly(self, assembly_id: int, export_format: str, token: str) -> Tuple[Optional[bytes], Optional[str], Optional[str]]:
         """
         Export an assembly in a given format.
 
@@ -756,10 +731,10 @@ class APIClient:
         url = f"{self.base_url}/api/assemblies/{assembly_id}/export"
         params = {"format": export_format.lower()}
 
-        headers = {"Authorization": f"Bearer {self.token}"}
+        headers = {"Authorization": f"Bearer {token}"}
 
         try:
-            response = self.session.get(url, params=params)
+            response = self.session.get(url, params=params, headers=headers)
 
             if response.status_code != 200:
                 try:

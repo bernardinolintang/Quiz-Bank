@@ -217,7 +217,7 @@ with col2:
                         fmt_param = "qti"
 
                     with st.spinner(f"Exporting {selected_paper} as {fmt_param.upper()}..."):
-                        file_data, mime_type, error = api_client.export_assembly(assembly_id, fmt_param)
+                        file_data, mime_type, error = api_client.export_assembly(assembly_id, fmt_param, token)
                         if error:
                             st.error(error)
 

@@ -1272,16 +1272,42 @@ def export_assembly(assembly_id):
             ORDER BY aq.position
         """), {"assembly_id": assembly_id}).mappings().all()
         
-        # Generate base markdown content
+
+        # --- Generate clean markdown content (REMOVE METADATA) ---
         md_content = f"# {assembly['title']}\n\n"
         if assembly.get('description'):
             md_content += f"{assembly['description']}\n\n"
-        md_content += f"Created by: {assembly['first_name']} {assembly['last_name']}"
-        md_content += f" ({assembly['institution']})\n\n"
-        
+            md_content += "---\n\n" # Clean separator instead of creator info
+
+        # Process questions to get the clean text and add a blank space
         for q in questions:
-            md_content += f"## Question {q['position']} ({q['points']} points)\n\n"
-            md_content += f"{q['content']}\n\n"
+            # 1. Safely parse the JSON content field
+            try:
+                content_data = json.loads(q['content'])
+                question_stem = content_data.get('stem_md', 'Question text not found.')
+                # Remove any known answer placeholders from the stem for student view
+                question_stem = re.sub(r'Ans:\s*[A-Za-z0-9().]*', '', question_stem, flags=re.IGNORECASE)
+                question_stem = re.sub(r'Ans:\s*.*$', '', question_stem, flags=re.DOTALL | re.IGNORECASE)
+                question_stem = re.sub(r'\n\nAns:.*$', '', question_stem, flags=re.DOTALL | re.IGNORECASE)
+                question_stem = question_stem.split("\n\nAns:")[0].strip()
+                question_stem = re.split(r"\n+Ans?\s*:", question_stem, flags=re.IGNORECASE)[0].strip()
+
+            except Exception:
+                # Fallback to raw content if JSON parsing fails
+                question_stem = q['content']
+
+            # 2. Add question header
+            md_content += f"## Question {q['position'] + 1 } ({q['points']} points)\n\n"
+            
+            
+            # 3. Add the clean question stem
+            md_content += f"{question_stem.strip()}\n\n"
+            
+            # 4. ADD BLANK SPACE FOR STUDENT ANSWER
+            md_content += "\n\n" # Two blank lines
+            md_content += "**Answer:**\n\n"
+            md_content += "\n" * 10 # 10 new lines for a visible blank area (works better in PDF)
+            md_content += "---\n\n" # Separator for next question   
 
         if format == "markdown":
             # Return markdown
