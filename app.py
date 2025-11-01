@@ -429,7 +429,120 @@ def bootstrap():
         db.session.commit()
 
 
-
+def seed_sample_questions():
+    """Insert sample questions if the questions table is empty"""
+    with app.app_context():
+        try:
+            # Check if questions table is empty
+            count = db.session.execute(text("SELECT COUNT(*) FROM questions")).scalar()
+            
+            if count > 0:
+                logger.info(f"Questions table already has {count} questions, skipping seed")
+                return
+            
+            logger.info("Seeding sample questions...")
+            
+            # Sample questions matching the Shop.py hard-coded data
+            sample_questions = [
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Photosynthesis Process",
+                    "course": "Biology 101",
+                    "q_type": "Multiple Choice",
+                    "content": json.dumps({
+                        "stem_md": "Which of the following describes the process of photosynthesis?",
+                        "concept": "Plant Biology"
+                    }),
+                    "difficulty": "3",  # Medium = 3
+                    "tags": "biology,photosynthesis,plant biology"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Newton's Third Law",
+                    "course": "Physics 201",
+                    "q_type": "Short Answer",
+                    "content": json.dumps({
+                        "stem_md": "Explain Newton's third law of motion and provide an example.",
+                        "concept": "Classical Mechanics"
+                    }),
+                    "difficulty": "4",  # Hard = 4
+                    "tags": "physics,mechanics,newton's laws"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Conservation of Energy",
+                    "course": "Physics 201",
+                    "q_type": "Short Answer",
+                    "content": json.dumps({
+                        "stem_md": "State the principle of conservation of energy.",
+                        "concept": "Energy"
+                    }),
+                    "difficulty": "3",  # Medium = 3
+                    "tags": "physics,energy,thermodynamics"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Capital of France",
+                    "course": "Geography 101",
+                    "q_type": "True/False",
+                    "content": json.dumps({
+                        "stem_md": "True or False: The capital of France is Berlin.",
+                        "concept": "European Geography"
+                    }),
+                    "difficulty": "1",  # Easy = 1
+                    "tags": "geography,europe,capitals"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Derivative of x²",
+                    "course": "Calculus 101",
+                    "q_type": "Multiple Choice",
+                    "content": json.dumps({
+                        "stem_md": "What is the derivative of x² with respect to x?",
+                        "concept": "Differentiation"
+                    }),
+                    "difficulty": "3",  # Medium = 3
+                    "tags": "calculus,differentiation,derivatives"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Correlation vs Causation",
+                    "course": "Statistics 201",
+                    "q_type": "Short Answer",
+                    "content": json.dumps({
+                        "stem_md": "Explain the difference between correlation and causation.",
+                        "concept": "Statistical Analysis"
+                    }),
+                    "difficulty": "4",  # Hard = 4
+                    "tags": "statistics,correlation,causation"
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "title": "Basic Addition",
+                    "course": "Math 101",
+                    "q_type": "Multiple Choice",
+                    "content": json.dumps({
+                        "stem_md": "What is 2 + 2?",
+                        "concept": "Basic Arithmetic"
+                    }),
+                    "difficulty": "1",  # Easy = 1
+                    "tags": "math,arithmetic,addition"
+                }
+            ]
+            
+            # Insert sample questions
+            for q in sample_questions:
+                db.session.execute(text("""
+                    INSERT INTO questions (id, title, course, q_type, content, difficulty, tags, times_used, created_at)
+                    VALUES (:id, :title, :course, :q_type, :content, :difficulty, :tags, 0, CURRENT_TIMESTAMP)
+                """), q)
+            
+            db.session.commit()
+            logger.info(f"Successfully seeded {len(sample_questions)} sample questions")
+            
+        except Exception as e:
+            logger.error(f"Error seeding sample questions: {str(e)}")
+            db.session.rollback()
 
 
 def _try_load_file(path: pathlib.Path) -> bool:
@@ -2549,6 +2662,13 @@ if __name__ == "__main__":
                     break
                 logger.info(f"Bootstrap not ready, retrying in 1s: {_e}")
                 _time.sleep(1)
+        
+        # Seed sample questions after successful bootstrap
+        try:
+            seed_sample_questions()
+        except Exception as _e:
+            logger.warning(f"Failed to seed sample questions: {_e}")
+            
     except Exception:
         # Last-resort: don't crash the process; routes may still function and later operations can create tables
         logger.exception("Unexpected error running bootstrap")

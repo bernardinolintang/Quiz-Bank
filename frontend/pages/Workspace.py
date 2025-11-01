@@ -5,12 +5,12 @@ st.set_page_config(page_title="Workspace", layout="wide")
 
 # --- SIDEBAR ---
 st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
+st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
 st.sidebar.page_link("pages/Shop.py", label="🔍 Shop", help='Browse and purchase questions')
 st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
 st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
-st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
 st.sidebar.page_link("pages/Bookmark.py", label="🔖 Bookmarks", help='View your bookmarked questions')
-st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
+st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
 
 st.sidebar.markdown("---")
 
@@ -73,12 +73,13 @@ else:
     st.markdown(f"**Selected:** {selected_paper}")
 
 # josh: Load questions for selected paper in session state
+# Use workspace_questions to avoid conflict with Shop's question catalog
 if selected_paper in st.session_state.papers:
-    st.session_state.questions = st.session_state.papers[selected_paper]["questions"]
+    st.session_state.workspace_questions = st.session_state.papers[selected_paper]["questions"]
 else:
     # Fallback to default if paper not found
-    if "questions" not in st.session_state:
-        st.session_state.questions = [
+    if "workspace_questions" not in st.session_state:
+        st.session_state.workspace_questions = [
             {"id": "Obp2Wzmu-DBLf-YCko-0JON-Fy7BlJCI7BYS", "original": "What is 2 + 2?", "edited": "What is 2 + 2?"},
             {"id": "2hsshLWY-gcj3-yAum-9kyP-CNqPfKZKYjEP", "original": "Explain the Central Limit Theorem.", "edited": "Explain the Central Limit Theorem."},
             {"id": "4b18YOqz-aVPF-12VY-IjC4-R0rx8EvL9XYB", "original": "Write a Python function to find factorial.", "edited": "Write a Python function to find factorial."},
@@ -107,17 +108,17 @@ with col1:
     if "editing_index" not in st.session_state:
         st.session_state["editing_index"]=None
         
-        if len(st.session_state.questions) == 0:
-            st.info("📭 No questions in this paper yet. Add some from the Cart!")
+    if len(st.session_state.workspace_questions) == 0:
+        st.info("📭 No questions in this paper yet. Add some from the Cart!")
     
-    for i, q in enumerate(st.session_state.questions):
+    for i, q in enumerate(st.session_state.workspace_questions):
         cols = st.columns([0.1, 1, 0.1])
         with cols[0]:
             # josh: Implement delete functionality and save to papers - Remove question and update papers in session state
             if st.button("🗑️", key=f"delete_{i}"):
-                st.session_state.questions.pop(i)
+                st.session_state.workspace_questions.pop(i)
                 # Save changes back to papers
-                st.session_state.papers[selected_paper]["questions"] = st.session_state.questions
+                st.session_state.papers[selected_paper]["questions"] = st.session_state.workspace_questions
                 st.success("Question deleted!")
                 st.rerun()
         
@@ -140,9 +141,9 @@ with col1:
             btn_cols=st.columns(2)
             with btn_cols[0]:
                 if st.button("💾 Save Draft", key=f"save_{i}"):
-                    st.session_state.questions[i]["edited"]=edited_text
+                    st.session_state.workspace_questions[i]["edited"]=edited_text
                     # josh: Save changes back to papers in session state - Persist edits across pages
-                    st.session_state.papers[selected_paper]["questions"] = st.session_state.questions
+                    st.session_state.papers[selected_paper]["questions"] = st.session_state.workspace_questions
                     st.success(f"Saved changes for Q{i+1}")
                     st.session_state["editing_index"]=None
                     st.rerun()
@@ -186,7 +187,7 @@ with col1:
 # --- RIGHT PANEL: Paper Preview and Export ---
 with col2:
     st.markdown("### 📄 Paper Preview")
-    st.info(f"📊 {len(st.session_state.questions)} question(s) in this paper")
+    st.info(f"📊 {len(st.session_state.workspace_questions)} question(s) in this paper")
     
     st.markdown("---")
     st.markdown("#### Export Options")
@@ -199,7 +200,7 @@ with col2:
             assembly_id = paper_info.get("assembly_id")
             if not assembly_id:
                 # Create backend assembly first
-                question_ids = [q["id"] for q in st.session_state.questions]
+                question_ids = [q["id"] for q in st.session_state.workspace_questions]
                 result = api_client.create_assembly(title=selected_paper, question_ids=question_ids)
                 
                 if result.get("error"):

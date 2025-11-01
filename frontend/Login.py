@@ -38,9 +38,9 @@ with col1:
     st.markdown("---")
     
     st.subheader("Features:")
-    st.markdown("✅ 10,000+ curated questions")
-    st.markdown("✅ Collaborative question sharing")
-    st.markdown("✅ Student performance tracking")
+    st.markdown("✅ Create your own questions")
+    st.markdown("✅ Put all your questions in one place")
+    st.markdown("✅ Make your own quiz or exam")
     
     st.markdown("---")
     

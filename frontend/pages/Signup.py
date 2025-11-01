@@ -66,7 +66,7 @@ with col2:
         # TODO: Connect to database or ignore if user can input custom institution (not priority)
         institution = st.selectbox(
             "Institution*",
-            ["Select Institution", "National University of Singapore", "MIT", "Stanford", "Harvard", "Other"]
+            ["Select Institution", "National University of Singapore (NUS)", "Massachusetts Institute of Technology (MIT)", "Stanford University", "Harvard University", "Others"]
         )
         
         submit = st.form_submit_button("Sign Up", use_container_width=True, type="primary")

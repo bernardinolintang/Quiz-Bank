@@ -5,12 +5,12 @@ st.set_page_config(page_title="Create Questions", layout="wide")
 
 # --- SIDEBAR ---
 st.sidebar.page_link("pages/Homepage.py", label="🏠 Homepage", help='Return to the homepage')
+st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
 st.sidebar.page_link("pages/Shop.py", label="🔍 Shop", help='Browse and purchase questions')
 st.sidebar.page_link("pages/My Cart.py", label="🛒 My Cart", help='View items in your cart')
 st.sidebar.page_link("pages/Workspace.py", label="📋 Workspace", help='Organize, assemble and edit your papers')
-st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
 st.sidebar.page_link("pages/Bookmark.py", label="🔖 Bookmarks", help='View your bookmarked questions')
-st.sidebar.page_link("pages/Add Questions.py", label="➕ Add Questions", help='Add new questions to the bank')
+st.sidebar.page_link("pages/My Profile.py", label="👤 My Profile", help='View and edit your profile')
 
 st.sidebar.markdown("---")
 
