@@ -430,7 +430,7 @@ def bootstrap():
 
 
 def seed_sample_questions():
-    """Insert sample questions if the questions table is empty"""
+    """Insert sample questions from backend/sample questions folder if the questions table is empty"""
     with app.app_context():
         try:
             # Check if questions table is empty
@@ -440,108 +440,143 @@ def seed_sample_questions():
                 logger.info(f"Questions table already has {count} questions, skipping seed")
                 return
             
-            logger.info("Seeding sample questions...")
+            logger.info("Seeding sample questions from files...")
             
-            # Sample questions matching the Shop.py hard-coded data
-            sample_questions = [
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Photosynthesis Process",
-                    "course": "Biology 101",
-                    "q_type": "Multiple Choice",
-                    "content": json.dumps({
-                        "stem_md": "Which of the following describes the process of photosynthesis?",
-                        "concept": "Plant Biology"
-                    }),
-                    "difficulty": "3",  # Medium = 3
-                    "tags": "biology,photosynthesis,plant biology"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Newton's Third Law",
-                    "course": "Physics 201",
-                    "q_type": "Short Answer",
-                    "content": json.dumps({
-                        "stem_md": "Explain Newton's third law of motion and provide an example.",
-                        "concept": "Classical Mechanics"
-                    }),
-                    "difficulty": "4",  # Hard = 4
-                    "tags": "physics,mechanics,newton's laws"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Conservation of Energy",
-                    "course": "Physics 201",
-                    "q_type": "Short Answer",
-                    "content": json.dumps({
-                        "stem_md": "State the principle of conservation of energy.",
-                        "concept": "Energy"
-                    }),
-                    "difficulty": "3",  # Medium = 3
-                    "tags": "physics,energy,thermodynamics"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Capital of France",
-                    "course": "Geography 101",
-                    "q_type": "True/False",
-                    "content": json.dumps({
-                        "stem_md": "True or False: The capital of France is Berlin.",
-                        "concept": "European Geography"
-                    }),
-                    "difficulty": "1",  # Easy = 1
-                    "tags": "geography,europe,capitals"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Derivative of x²",
-                    "course": "Calculus 101",
-                    "q_type": "Multiple Choice",
-                    "content": json.dumps({
-                        "stem_md": "What is the derivative of x² with respect to x?",
-                        "concept": "Differentiation"
-                    }),
-                    "difficulty": "3",  # Medium = 3
-                    "tags": "calculus,differentiation,derivatives"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Correlation vs Causation",
-                    "course": "Statistics 201",
-                    "q_type": "Short Answer",
-                    "content": json.dumps({
-                        "stem_md": "Explain the difference between correlation and causation.",
-                        "concept": "Statistical Analysis"
-                    }),
-                    "difficulty": "4",  # Hard = 4
-                    "tags": "statistics,correlation,causation"
-                },
-                {
-                    "id": str(uuid.uuid4()),
-                    "title": "Basic Addition",
-                    "course": "Math 101",
-                    "q_type": "Multiple Choice",
-                    "content": json.dumps({
-                        "stem_md": "What is 2 + 2?",
-                        "concept": "Basic Arithmetic"
-                    }),
-                    "difficulty": "1",  # Easy = 1
-                    "tags": "math,arithmetic,addition"
-                }
-            ]
+            # Import file extraction functions
+            try:
+                from backend.file_extractors import extract_any_file, parse_question_from_text
+                from backend.pdf_to_latex import pdf_to_latex
+            except ImportError as e:
+                logger.error(f"Failed to import file extractors: {e}")
+                return
             
-            # Insert sample questions
-            for q in sample_questions:
-                db.session.execute(text("""
-                    INSERT INTO questions (id, title, course, q_type, content, difficulty, tags, times_used, created_at)
-                    VALUES (:id, :title, :course, :q_type, :content, :difficulty, :tags, 0, CURRENT_TIMESTAMP)
-                """), q)
+            # Define the sample questions folder path
+            sample_questions_dir = pathlib.Path(__file__).parent / "backend" / "sample questions"
+            
+            if not sample_questions_dir.exists():
+                logger.warning(f"Sample questions directory not found: {sample_questions_dir}")
+                return
+            
+            inserted_count = 0
+            error_count = 0
+            
+            # Supported file extensions
+            supported_extensions = {'.pdf', '.docx', '.doc', '.r', '.html', '.htm', '.txt', '.md'}
+            
+            # Walk through all subdirectories (course codes)
+            for course_dir in sample_questions_dir.iterdir():
+                if not course_dir.is_dir():
+                    continue
+                
+                course_code = course_dir.name  # e.g., DSA1101, ST2131, ST2137
+                logger.info(f"Processing course: {course_code}")
+                
+                # Process each file in the course directory
+                for file_path in course_dir.iterdir():
+                    if not file_path.is_file():
+                        continue
+                    
+                    file_ext = file_path.suffix.lower()
+                    if file_ext not in supported_extensions:
+                        logger.info(f"Skipping unsupported file: {file_path.name}")
+                        continue
+                    
+                    logger.info(f"Processing file: {file_path.name}")
+                    
+                    try:
+                        # Extract content based on file type
+                        content_str = None
+                        parsed_questions = None
+                        
+                        if file_ext == '.pdf':
+                            # Use PDF to LaTeX converter
+                            latex_content, error = pdf_to_latex(str(file_path))
+                            if error:
+                                logger.error(f"PDF extraction error for {file_path.name}: {error}")
+                                error_count += 1
+                                continue
+                            content_str = latex_content
+                        
+                        elif file_ext in ['.docx', '.doc', '.r', '.html', '.htm', '.txt', '.md']:
+                            # Use generic file extractor
+                            extracted_text, error = extract_any_file(str(file_path))
+                            if error:
+                                logger.error(f"File extraction error for {file_path.name}: {error}")
+                                error_count += 1
+                                continue
+                            content_str = extracted_text
+                        
+                        # Try to parse multiple questions from the content
+                        if content_str and parse_question_from_text:
+                            try:
+                                parsed_questions = parse_question_from_text(content_str, file_ext.lstrip('.'))
+                            except Exception as e:
+                                logger.warning(f"Could not parse questions from {file_path.name}: {e}")
+                                parsed_questions = None
+                        
+                        # Normalize parsed questions into a list
+                        if parsed_questions:
+                            questions_to_insert = parsed_questions if isinstance(parsed_questions, list) else [parsed_questions]
+                        else:
+                            # Fallback: create a single question from the entire file content
+                            questions_to_insert = [{
+                                'title': file_path.stem,
+                                'course': course_code,
+                                'q_type': 'Essay',
+                                'difficulty': 3,
+                                'tags': f"{course_code.lower()},{file_ext.lstrip('.')}",
+                                'stem_md': content_str[:2000] if content_str else ''
+                            }]
+                        
+                        # Insert each question into the database
+                        for q_data in questions_to_insert:
+                            qid = str(uuid.uuid4())
+                            
+                            # Build content JSON
+                            content_payload = {
+                                'stem_md': q_data.get('stem_md', '')[:2000],
+                                'explanation_md': q_data.get('explanation_md', ''),
+                                'source_format': file_ext.lstrip('.'),
+                                'source_file': file_path.name,
+                                'concept': q_data.get('concept', 'General')
+                            }
+                            
+                            # Add options if available (for MCQ)
+                            if 'options' in q_data:
+                                content_payload['options'] = q_data['options']
+                            if 'answer' in q_data:
+                                content_payload['answer'] = q_data['answer']
+                            
+                            question_record = {
+                                'id': qid,
+                                'title': q_data.get('title', file_path.stem)[:200],
+                                'course': course_code,
+                                'q_type': q_data.get('q_type', 'Essay'),
+                                'difficulty': str(q_data.get('difficulty', 3)),
+                                'tags': q_data.get('tags', f"{course_code.lower()},{file_ext.lstrip('.')}"),
+                                'content': json.dumps(content_payload),
+                                'times_used': 0
+                            }
+                            
+                            db.session.execute(text("""
+                                INSERT INTO questions (id, title, course, q_type, difficulty, tags, content, times_used, created_at)
+                                VALUES (:id, :title, :course, :q_type, :difficulty, :tags, :content, :times_used, CURRENT_TIMESTAMP)
+                            """), question_record)
+                            
+                            inserted_count += 1
+                            logger.debug(f"Inserted question: {question_record['title']}")
+                    
+                    except Exception as e:
+                        logger.error(f"Error processing file {file_path.name}: {str(e)}")
+                        error_count += 1
+                        continue
             
             db.session.commit()
-            logger.info(f"Successfully seeded {len(sample_questions)} sample questions")
+            logger.info(f"Successfully seeded {inserted_count} questions from sample files ({error_count} errors)")
             
         except Exception as e:
             logger.error(f"Error seeding sample questions: {str(e)}")
+            logger.exception(e)
             db.session.rollback()
 
 

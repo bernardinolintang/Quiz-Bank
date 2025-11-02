@@ -71,7 +71,7 @@ def convert_question_format(db_question):
 
 # --- Always fetch latest questions from API (avoid stale session cache) ---
 try:
-    response = api_client.get_questions(size=100)  # Get up to 100 questions
+    response = api_client.get_questions(size=1000)  # Get up to 1000 questions
 
     if 'error' in response:
         st.error(f"⚠️ Failed to load questions: {response['error']}")
@@ -202,10 +202,64 @@ elif sort_option == "Oldest → Newest":
 elif sort_option == "Newest → Oldest":
     questions = sorted(questions, key=_question_id_key, reverse=True)
 
-# --- Display Results ---
-st.subheader(f"📚 Found {len(questions)} questions")
+# --- Pagination Setup ---
+# Initialize current page in session state
+if 'current_page' not in st.session_state:
+    st.session_state.current_page = 1
 
-for question in questions:
+QUESTIONS_PER_PAGE = 10
+total_questions = len(questions)
+total_pages = (total_questions + QUESTIONS_PER_PAGE - 1) // QUESTIONS_PER_PAGE  # Ceiling division
+
+# Ensure current page is valid
+if st.session_state.current_page > total_pages and total_pages > 0:
+    st.session_state.current_page = total_pages
+elif st.session_state.current_page < 1:
+    st.session_state.current_page = 1
+
+# Calculate slice indices for current page
+start_idx = (st.session_state.current_page - 1) * QUESTIONS_PER_PAGE
+end_idx = min(start_idx + QUESTIONS_PER_PAGE, total_questions)
+
+# Get questions for current page
+paginated_questions = questions[start_idx:end_idx]
+
+# --- Display Results Header with Pagination Info ---
+st.subheader(f"📚 Found {total_questions} questions")
+if total_pages > 1:
+    st.caption(f"Showing questions {start_idx + 1}-{end_idx} of {total_questions} (Page {st.session_state.current_page} of {total_pages})")
+
+# --- Pagination Navigation (Top) ---
+if total_pages > 1:
+    col_nav1, col_nav2, col_nav3, col_nav4, col_nav5 = st.columns([1, 1, 2, 1, 1])
+    
+    with col_nav1:
+        if st.button("⏮️ First", key="first_top", disabled=(st.session_state.current_page == 1), use_container_width=True):
+            st.session_state.current_page = 1
+            st.rerun()
+    
+    with col_nav2:
+        if st.button("◀️ Prev", key="prev_top", disabled=(st.session_state.current_page == 1), use_container_width=True):
+            st.session_state.current_page -= 1
+            st.rerun()
+    
+    with col_nav3:
+        st.markdown(f"<div style='text-align: center; padding: 8px; font-size: 16px;'><b>Page {st.session_state.current_page} of {total_pages}</b></div>", unsafe_allow_html=True)
+    
+    with col_nav4:
+        if st.button("Next ▶️", key="next_top", disabled=(st.session_state.current_page == total_pages), use_container_width=True):
+            st.session_state.current_page += 1
+            st.rerun()
+    
+    with col_nav5:
+        if st.button("Last ⏭️", key="last_top", disabled=(st.session_state.current_page == total_pages), use_container_width=True):
+            st.session_state.current_page = total_pages
+            st.rerun()
+    
+    st.markdown("---")
+
+# --- Display Questions for Current Page ---
+for question in paginated_questions:
     with st.container():
         qid = question.get("id", "unknown")
 
@@ -275,7 +329,7 @@ for question in questions:
 
         st.markdown("---")
 
-
+st.markdown("---")
 
 # --- Bottom Summary ---
 bookmark_count = len([q for q in st.session_state.questions if q.get("is_bookmarked")])
