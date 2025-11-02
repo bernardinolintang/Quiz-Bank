@@ -1,4 +1,6 @@
 import streamlit as st
+from api_client import api_client
+from datetime import datetime, timedelta
 
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Home", page_icon="🏠",layout="wide")
@@ -27,8 +29,42 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in = False
     st.switch_page("Login.py")
 
+# --- DATA ---
+def safe_get(d,*keys,default=None):
+    cur=d
+    try:
+        for k in keys:
+            cur=cur[k]
+        return cur
+    except Exception:
+        return default
+
+with st.spinner("Fetching dashboard data..."):
+    # user profile (may return None if not logged in)
+    user = api_client.get_current_user()
+
+    # questions
+    try:
+        qs = api_client.get_questions(page=1, size=1)
+    except Exception:
+        qs = {"items": [], "total": 0}
+
+
+    # assemblies (exams/papers)
+    try:
+        assemblies = api_client.get_assemblies()
+    except Exception:
+        assemblies = {"items": []}
+
+
+    # cart
+    try:
+        cart = api_client.get_cart()
+    except Exception:
+        cart = {"items": [], "count": 0}
+
 # --- HEADER ---
-st.markdown("<h1 style='text-align:center;'>Quiz Bank Portal</h1>", unsafe_allow_html=True)
+st.markdown("<h1 style='text-align:center;'>Quiz Arena</h1>", unsafe_allow_html=True)
 st.divider()
 
 # --- MAIN LAYOUT ---
@@ -54,15 +90,11 @@ with col1:
 
     with c3:
         st.markdown("### 🔖 View Bookmarks")
-        st.write("Your top saved questions:")
-        st.markdown("1️⃣ Question A\n\n2️⃣ Question B\n\n3️⃣ Question C\n\n4️⃣ Question D")
         if st.button("🔖 View Bookmarked questions"):
             st.switch_page("pages/Bookmark.py")
 
     with c4:
         st.markdown("### 📄 Edit Papers")
-        st.write("Recently worked-on drafts:")
-        st.markdown("🅐 Midterm 1\n\n🅑 Capstone Quiz\n\n🅒 Mock Exam\n\n🅓 Final Paper")
         if st.button("📄 View Workspace page"):
             st.switch_page("pages/Workspace.py")
 
@@ -70,15 +102,86 @@ with col1:
 with col2:
     st.markdown("### 📊 User Statistics")
 
-    st.metric("Last Change Made", "2 hours ago")
-    st.metric("Questions Contributed", "46")
-    st.metric("Papers In Progress", "3")
+    last_change = None
+    try:
+        items = assemblies.get('items') or []
+        if items:
+            dates = []
+            for a in items:
+                for key in ('updated_at', 'modified', 'last_modified', 'created_at'):
+                    if key in a and a[key]:
+                        try:
+                            dates.append(datetime.fromisoformat(a[key]))
+                        except Exception:
+                            pass
+            if dates:
+                last_change = max(dates)
+    except Exception:
+        last_change = None
 
+    if not last_change and user:
+        for key in ('last_login', 'last_change', 'updated_at'):
+            v = user.get(key)
+            if v:
+                try:
+                    last_change = datetime.fromisoformat(v)
+                    break
+                except Exception:
+                    pass
+
+    if last_change:
+        delta = datetime.utcnow() - last_change
+        hrs = int(delta.total_seconds() // 3600)
+        last_str = f"{hrs} hours ago" if hrs < 48 else last_change.strftime('%Y-%m-%d %H:%M')
+    else:
+        last_str = "—"
+    questions_count = 0
+    if isinstance(qs, dict):
+        questions_count = qs.get('total') or (len(qs.get('items') or []))
+
+    # Papers in progress (assemblies count)
+    papers_in_progress = len(assemblies.get('items') or [])
+
+    # Cart count
+    cart_count = cart.get('count') if isinstance(cart, dict) else len(cart.get('items') or [])
+
+    st.metric("Last Change Made", last_str)
+    st.metric("Questions Contributed", str(questions_count))
+    st.metric("Papers In Progress", str(papers_in_progress))
+    st.metric("Items in Cart", str(cart_count))    
+    
     st.markdown("#### Activity (last 5 days)")
-    st.bar_chart({"Hours": [3, 5, 2, 4, 6]})
-
+    try:
+        # build simple day buckets
+        today = datetime.utcnow().date()
+        days = [(today - timedelta(days=i)) for i in range(4, -1, -1)]
+        counts = {d: 0 for d in days}
+        for a in assemblies.get('items') or []:
+            for key in ('created_at', 'created'):
+                if key in a and a[key]:
+                    try:
+                        d = datetime.fromisoformat(a[key]).date()
+                        if d in counts:
+                            counts[d] += 1
+                    except Exception:
+                        pass
+        chart_data = {"Date": [d.isoformat() for d in days], "Events": [counts[d] for d in days]}
+        st.bar_chart({"Events": chart_data['Events']})
+    except Exception:
+        st.write("No recent activity to show.")
     st.markdown("#### Average Difficulty Across Exams")
-    st.progress(0.65)
-
-    st.markdown("#### Most Shopped Topics")
-    st.write("• Regression\n• Hypothesis Testing\n• Python Basics")
+    try:
+        q_sample = api_client.get_questions(page=1, size=20)
+        diffs = []
+        for q in q_sample.get('items', [])[:20]:
+            d = q.get('difficulty')
+            try:
+                diffs.append(float(d))
+            except Exception:
+                if isinstance(d, str):
+                    mapping = {'easy': 0.3, 'medium': 0.6, 'hard': 0.9}
+                    diffs.append(mapping.get(d.lower(), 0.5))
+        avg = sum(diffs) / len(diffs) if diffs else 0.0
+        st.progress(min(max(avg, 0.0), 1.0))
+    except Exception:
+        st.progress(0.0)
