@@ -93,7 +93,7 @@ def main():
     # For user courses, you need a valid JWT token
     print("\n" + "=" * 50)
     print("To test user courses endpoints, you need to:")
-    print("1. Start the backend: python app.py")
+    print("1. Start the backend: python backend/app.py")
     print("2. Login to get a token")
     print("3. Pass the token to test_user_courses_flow()")
     print("\nExample:")

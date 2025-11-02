@@ -4,7 +4,7 @@ Migration 014: Add user_courses table for tracking courses taught by instructors
 import importlib.util
 from sqlalchemy import text
 
-spec = importlib.util.spec_from_file_location("app_module", "/app/app.py")
+spec = importlib.util.spec_from_file_location("app_module", "/app/backend/app.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 app, db = m.app, m.db

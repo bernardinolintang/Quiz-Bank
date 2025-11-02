@@ -3,7 +3,7 @@ import importlib.util
 from sqlalchemy import text
 
 # Load app + db
-spec = importlib.util.spec_from_file_location("app_module", "/app/app.py")
+spec = importlib.util.spec_from_file_location("app_module", "/app/backend/app.py")
 app_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app_module)
 app = app_module.app

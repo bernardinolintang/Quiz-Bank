@@ -19,4 +19,4 @@ Write-Host "   Backend API will be available at: http://localhost:8000" -Foregro
 Write-Host "   Press Ctrl+C to stop" -ForegroundColor Yellow
 Write-Host ""
 
-python app.py
+python -m backend.app

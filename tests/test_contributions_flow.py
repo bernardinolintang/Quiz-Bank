@@ -1,5 +1,5 @@
 import io, zipfile, json
-from app import app, db
+from backend.app import app, db
 
 def make_zip_bytes(filename='q1.txt', content=b'This is question 1'):
     buf = io.BytesIO()
@@ -14,7 +14,7 @@ def test_upload_and_approve(tmp_path):
     # ensure bootstrap creates tables
     with app.app_context():
         try:
-            from app import bootstrap
+            from backend.app import bootstrap
             bootstrap()
         except Exception:
             pass

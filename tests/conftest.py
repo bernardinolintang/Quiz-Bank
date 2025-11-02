@@ -5,6 +5,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # create TEMP_UPLOAD_DIR if not exists
-from app import app
+from backend.app import app
 os.makedirs(app.config.get('TEMP_UPLOAD_DIR','./tmp_uploads'), exist_ok=True
 )

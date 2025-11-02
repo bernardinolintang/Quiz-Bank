@@ -9,7 +9,7 @@ Tests verify:
 5. Password hash upgrades happen transparently
 """
 import pytest
-from security import hash_password, verify_password, needs_rehash, get_hash_info
+from backend.security import hash_password, verify_password, needs_rehash, get_hash_info
 
 
 class TestPasswordHashing:
