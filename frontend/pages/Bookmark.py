@@ -16,8 +16,14 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in = False
     st.switch_page("Login.py")
     
-# --- Helper functions (Updated to remove login requirement) ---
+# Check if user is logged in
+if not st.session_state.get('logged_in', False):
+    st.warning("⚠️ Please login to view your cart")
+    if st.button("Go to Login"):
+        st.switch_page("Login.py")
+    st.stop()
 
+# --- Helper functions (Updated to remove login requirement) ---
 def add_to_cart(question):
     """Adds a question to the shopping cart if not already present (Guest enabled)."""
     # Ensure cart_items exists in session state (shared with My Cart page)

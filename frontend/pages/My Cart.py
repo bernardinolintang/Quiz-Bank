@@ -19,7 +19,7 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in = False
     st.switch_page("Login.py")
 
-# Check if user is logged in (no need as of 31/10/25)
+# Check if user is logged in
 if not st.session_state.get('logged_in', False):
     st.warning("⚠️ Please login to view your cart")
     if st.button("Go to Login"):
