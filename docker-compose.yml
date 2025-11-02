@@ -18,7 +18,8 @@ services:
     restart: unless-stopped
 
   backend:
-    build: .
+    build:
+      context: ./backend
     volumes:
       - ./:/app:rw
       - ./frontend/build:/app/frontend/build:ro
@@ -45,7 +46,7 @@ services:
       interval: 20s
       timeout: 3s
       retries: 5
-    command: bash -lc "pip install -r requirements.txt --no-cache-dir || true && python -u app.py"
+    command: bash -lc "pip install -r backend/requirements.txt --no-cache-dir || true && python -u -m backend.app"
     restart: unless-stopped
     
   frontend:

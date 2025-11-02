@@ -6,7 +6,7 @@ import threading
 
 # try importing auth helpers from app; fall back to no-op decorators if unavailable
 try:
-    from app import maybe_skip_auth, require_role
+    from backend.app import maybe_skip_auth, require_role
 except Exception:
     def maybe_skip_auth(x):
         return x

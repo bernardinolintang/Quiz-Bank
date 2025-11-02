@@ -10,8 +10,8 @@ import io
 import re
 from zipfile import ZipFile
 
-# --- Load /app/app.py explicitly so we can access app & db ---
-spec = importlib.util.spec_from_file_location("app_module", "/app/app.py")
+# --- Load /app/backend/app.py explicitly so we can access app & db ---
+spec = importlib.util.spec_from_file_location("app_module", "/app/backend/app.py")
 app_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app_module)
 app = app_module.app

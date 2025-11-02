@@ -13,7 +13,7 @@ import json
 import markdown
 
 # Import our security utilities for password hashing
-from security import hash_password, verify_password, needs_rehash
+from backend.security import hash_password, verify_password, needs_rehash
 
 # Configure logging
 logging.basicConfig(level=logging.DEBUG)
@@ -450,8 +450,9 @@ def seed_sample_questions():
                 logger.error(f"Failed to import file extractors: {e}")
                 return
             
-            # Define the sample questions folder path
-            sample_questions_dir = pathlib.Path(__file__).parent / "backend" / "sample questions"
+            # Define the sample questions folder path (inside the backend package)
+            # __file__ is <repo>/backend/app.py, so parent is <repo>/backend
+            sample_questions_dir = pathlib.Path(__file__).parent / "sample questions"
             
             if not sample_questions_dir.exists():
                 logger.warning(f"Sample questions directory not found: {sample_questions_dir}")

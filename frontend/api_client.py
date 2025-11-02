@@ -74,7 +74,7 @@ class APIClient:
             response.raise_for_status()
             return response.json()
         except requests.exceptions.ConnectionError:
-            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running (python app.py)."}
+            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running (python backend/app.py)."}
         except requests.exceptions.Timeout:
             return {"error": "⏱️ Request timed out. Backend is not responding."}
         except requests.exceptions.RequestException as e:
@@ -109,7 +109,7 @@ class APIClient:
             
             return result
         except requests.exceptions.ConnectionError:
-            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running (python app.py)."}
+            return {"error": f"⚠️ Cannot connect to backend at {self.base_url}. Make sure the backend is running (python backend/app.py)."}
         except requests.exceptions.Timeout:
             return {"error": "⏱️ Request timed out. Backend is not responding."}
         except requests.exceptions.RequestException as e:

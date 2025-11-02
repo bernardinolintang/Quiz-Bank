@@ -8,7 +8,7 @@ try {
     Write-Host "Backend API is running!" -ForegroundColor Green
 } catch {
     Write-Host "Warning: Backend API is not responding at http://localhost:8000" -ForegroundColor Yellow
-    Write-Host "Please start the backend first: python app.py" -ForegroundColor Yellow
+    Write-Host "Please start the backend first: python backend/app.py" -ForegroundColor Yellow
 }
 
 # Navigate to frontend directory

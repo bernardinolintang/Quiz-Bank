@@ -24,10 +24,10 @@ logging.basicConfig(level=logging.INFO)
 # import app & db similarly to other scripts
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 try:
-    from app import app, db
+    from backend.app import app, db
 except Exception:
     import importlib.util, pathlib
-    p = pathlib.Path(__file__).resolve().parent.parent / 'app.py'
+    p = pathlib.Path(__file__).resolve().parent / 'app.py'
     spec = importlib.util.spec_from_file_location('app_module', str(p))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
