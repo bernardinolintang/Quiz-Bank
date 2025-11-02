@@ -56,13 +56,6 @@ with col2:
         email = st.text_input("Email / Username", placeholder="Enter your email or username")
         password = st.text_input("Password", type="password", placeholder="Enter your password")
         
-        col_remember, col_forgot = st.columns([1, 1])
-        with col_remember:
-            remember = st.checkbox("Remember me")
-        with col_forgot:
-            if st.form_submit_button("Forgot Password?"):
-                st.switch_page("pages/Forgot_Password.py")
-        
         submit = st.form_submit_button("LOGIN", use_container_width=True, type="primary")
         
         if submit:
@@ -86,6 +79,9 @@ with col2:
                         st.switch_page("pages/Homepage.py")  
                     else:
                         st.error("❌ Invalid credentials")
+
+        if st.form_submit_button("Forgot Password?", ):
+                st.switch_page("pages/Forgot_Password.py")
     
     # Sign up link
     st.markdown("---")

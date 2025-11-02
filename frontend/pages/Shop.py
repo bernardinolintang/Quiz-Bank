@@ -33,7 +33,7 @@ if 'cart_items' not in st.session_state:
     st.session_state.cart_items = []
 
 if 'bookmarks' not in st.session_state:
-    st.session_state.bookmarks = set()  # (not used directly anymore, but safe to keep)
+    st.session_state.bookmarks = [] # set()  # (not used directly anymore, but safe to keep)
 
 
 # --- Helper function to convert DB question to UI format ---
@@ -110,17 +110,17 @@ def add_to_cart(question_id, question_type, difficulty, question_text):
     })
     return True
 
-def toggle_bookmark(question_id):
-    """Toggle bookmark in st.session_state.questions"""
-    for q in st.session_state.questions:
-        if q["id"] == question_id:
-            q["is_bookmarked"] = not q.get("is_bookmarked", False)
-            if q["is_bookmarked"]:
-                st.toast(f"⭐ Added bookmark for Q{question_id}")
-            else:
-                st.toast(f"❌ Removed bookmark for Q{question_id}")
-            time.sleep(0.1)
-            break
+# def toggle_bookmark(question_id):
+#     """Toggle bookmark in st.session_state.questions"""
+#     for q in st.session_state.questions:
+#         if q["id"] == question_id:
+#             q["is_bookmarked"] = not q.get("is_bookmarked", False)
+#             if q["is_bookmarked"]:
+#                 st.toast(f"⭐ Added bookmark for Q{question_id}")
+#             else:
+#                 st.toast(f"❌ Removed bookmark for Q{question_id}")
+#             time.sleep(0.1)
+#             break
 
 # --- Header ---
 st.title("🔍 Search Questions")
@@ -339,7 +339,19 @@ for question in paginated_questions:
         # Bookmark button
         icon = "⭐" if question.get("is_bookmarked") else "☆"
         if col_bookmark.button(f"{icon} Bookmark", key=f"bookmark_{qid}", use_container_width=True):
-            toggle_bookmark(qid)
+            if question.get("is_bookmarked"):
+                question["is_bookmarked"] = False
+                st.session_state.bookmarks.remove(question)
+                st.toast(f"❌ Removed bookmark for Q{qid}", icon='❌')
+                icon = "☆"
+            else:
+                question["is_bookmarked"] = True
+                st.session_state.bookmarks.append(question)
+                st.toast(f"⭐ Added bookmark for Q{qid}", icon='⭐')
+                icon = "⭐"
+            time.sleep(0.1)
+
+            # toggle_bookmark(qid)
             st.rerun()
 
         # Cart button

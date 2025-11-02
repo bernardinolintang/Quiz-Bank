@@ -76,7 +76,10 @@ def display_bookmarked_card(question):
         
         # Remove Bookmark button - NOW ENABLED for all
         if col_btn1.button("❌ Remove Bookmark", key=f"unbookmark_{q_id}", use_container_width=True):
-            remove_bookmark(q_id)
+            question['is_bookmarked'] = False
+            st.session_state.bookmarks.remove(question)
+            st.toast(f"❌ Removed bookmark for Q{q_id}", icon='❌')
+            # remove_bookmark(q_id)
             st.rerun() # Rerun to update the list immediately
             
         # Add to Cart button text changed to "Move to Cart"
@@ -100,7 +103,7 @@ with col_main:
     st.title("⭐ Your Bookmarked Questions")
     
     # Logic is now unified for all users (Guest or Logged In)
-    bookmarked_questions = [q for q in st.session_state.get('questions', []) if q.get('is_bookmarked')]
+    bookmarked_questions = [q for q in st.session_state.get('bookmarks', []) if q.get('is_bookmarked')]
     
     # REVERSING THE LIST: Display most recently bookmarked items first
     bookmarked_questions.reverse()
