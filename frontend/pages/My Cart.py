@@ -232,8 +232,14 @@ with col_summary:
         max_id = 0
         for paper in st.session_state.papers.values():
             for q in paper["questions"]:
-                if q["id"] > max_id:
-                    max_id = q["id"]
+                try:
+                    val = int(q["id"])
+                    if val > max_id:
+                        max_id = val
+                except ValueError:
+                    # skip UUIDs
+                    continue
+
         
         # Add cart items to target paper
         for item in st.session_state.cart_items:

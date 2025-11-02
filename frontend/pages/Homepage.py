@@ -140,7 +140,7 @@ with col2:
         questions_count = qs.get('total') or (len(qs.get('items') or []))
 
     # Papers in progress (assemblies count)
-    papers_in_progress = len(assemblies.get('items') or [])
+    papers_in_progress = len(assemblies.get('items'))
 
     # Cart count
     cart_count = cart.get('count') if isinstance(cart, dict) else len(cart.get('items') or [])
