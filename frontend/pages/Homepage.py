@@ -39,6 +39,9 @@ def safe_get(d,*keys,default=None):
     except Exception:
         return default
 
+if "token" in st.session_state and st.session_state["token"]:
+    api_client.set_token(st.session_state["token"])
+
 with st.spinner("Fetching dashboard data..."):
     # user profile (may return None if not logged in)
     user = api_client.get_current_user()
@@ -140,10 +143,21 @@ with col2:
         questions_count = qs.get('total') or (len(qs.get('items') or []))
 
     # Papers in progress (assemblies count)
-    papers_in_progress = len(assemblies.get('items'))
+    assembly_items = assemblies.get("items") or []
+    seen_titles = set()
+    unique_assemblies = []
+    for a in assembly_items:
+        title = a.get("title", "").strip()
+        if title and title not in seen_titles:
+            seen_titles.add(title)
+            unique_assemblies.append(a)
+
+    papers_in_progress = len(unique_assemblies)
 
     # Cart count
-    cart_count = cart.get('count') if isinstance(cart, dict) else len(cart.get('items') or [])
+    if 'cart_items' not in st.session_state:
+        st.session_state.cart_items = []
+    cart_count = len(st.session_state.cart_items)
 
     st.metric("Last Change Made", last_str)
     st.metric("Questions Contributed", str(questions_count))
