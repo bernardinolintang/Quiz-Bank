@@ -141,19 +141,36 @@ with col_button:
 
 # --- Filters ---
 st.subheader("Filters")
+
+# Extract unique course codes from loaded questions
+unique_courses = sorted(list(set([q.get('course', 'Unknown') for q in st.session_state.questions if q.get('course')])))
+course_options = ["All Courses"] + unique_courses
+
+# Extract unique question types
+unique_types = sorted(list(set([q.get('type', q.get('q_type', 'Unknown')) for q in st.session_state.questions if q.get('type') or q.get('q_type')])))
+type_options = ["All Types"] + unique_types
+
+# Extract unique concepts from content
+unique_concepts = set()
+for q in st.session_state.questions:
+    concept = q.get('concept')
+    if concept and concept != 'General':
+        unique_concepts.add(concept)
+concept_options = ["All Concepts"] + sorted(list(unique_concepts)) if unique_concepts else ["All Concepts"]
+
 col_course, col_concept, col_difficulty, col_type = st.columns(4)
 
 with col_course:
-    course = st.selectbox("Course", ["All Courses", "DSA3101", "ST2334", "CS2040"])
+    course = st.selectbox("Course", course_options)
 
 with col_concept:
-    concept = st.selectbox("Concept", ["All Concepts", "Hypothesis Testing", "Regression", "ANOVA"])
+    concept = st.selectbox("Concept", concept_options)
 
 with col_difficulty:
-    difficulty = st.selectbox("Difficulty", ["All Levels", "Easy", "Medium", "Hard"])
+    difficulty = st.selectbox("Difficulty", ["All Levels", "Easy", "Easy-Medium", "Medium", "Hard", "Very Hard"])
 
 with col_type:
-    question_type = st.selectbox("Type", ["All Types", "Multiple Choice", "Short Answer", "True/False"])
+    question_type = st.selectbox("Type", type_options)
 
 st.markdown("---")
 
@@ -173,9 +190,38 @@ sort_option = st.selectbox(
     ]
 )
 
-# --- Sort Logic ---
-difficulty_order = {"Easy": 1, "Medium": 2, "Hard": 3}
+# --- Apply Filters ---
 questions = st.session_state.questions
+
+# Filter by course
+if course != "All Courses":
+    questions = [q for q in questions if q.get('course') == course]
+
+# Filter by concept
+if concept != "All Concepts":
+    questions = [q for q in questions if q.get('concept') == concept]
+
+# Filter by difficulty
+if difficulty != "All Levels":
+    questions = [q for q in questions if q.get('difficulty') == difficulty]
+
+# Filter by question type
+if question_type != "All Types":
+    questions = [q for q in questions if (q.get('type') == question_type or q.get('q_type') == question_type)]
+
+# Filter by search query
+if search_query:
+    search_lower = search_query.lower()
+    questions = [
+        q for q in questions 
+        if (search_lower in str(q.get('question', '')).lower() or
+            search_lower in str(q.get('course', '')).lower() or
+            search_lower in str(q.get('concept', '')).lower() or
+            search_lower in str(q.get('tags', '')).lower())
+    ]
+
+# --- Sort Logic ---
+difficulty_order = {"Easy": 1, "Easy-Medium": 2, "Medium": 3, "Hard": 4, "Very Hard": 5}
 
 def _difficulty_rank(question):
     difficulty = question.get("difficulty") or "Medium"
