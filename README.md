@@ -14,16 +14,52 @@
   - `POST /metrics/recompute_difficulty` (weighted avg → easy/medium/hard; stores in `calibrated_difficulty` and updates `questions.difficulty`).
 - History: `question_revisions` (scaffold) + `usage_log`.
 
-## Instructions to Run
+## Getting Started
 
-1. Open Docker Desktop
-2. Open Windows Powershell (on Windows)
-3. Navigate to the project folder:
+### System Requirements
+
+- Python 3.9+
+- PostgreSQL 16+
+- Streamlit 1.38+
+- Git, Docker
+- Node.js 18+ (for optional frontend features)
+
+### 1. Clone the Repository
+
+Run the following commands in your terminal:
+
 ```bash
-cd path\to\folder\dsa3101-2510-quiz-bank-4
+git clone https://github.com/tengquanhan687/dsa3101-2510-quiz-bank-4.git
+cd dsa3101-2510-quiz-bank-4
 ```
-4. Build and run the container:
+
+### 2. Build and Run the Docker containers
+
+In the terminal, run the following command at the root of the repository:
+
 ```bash
-docker compose up --build
+docker compose up
 ```
-5. Open localhost:8501 on browser
+
+This will begin the construction of the database, backend and frontend containers.
+
+Note: During the building process of the containers, you will see messages like:
+
+```
+INFO:__main__:Waiting for DB to be available…
+INFO:backend.app:Waiting for DB to be available…
+```
+
+This does not affect the functionalities of the containers; allow the containers some time to build.
+
+### 3. Access the App
+
+Once you see:
+
+```
+INFO:werkzeug:Press CTRL+C to quit
+```
+
+it means the containers are done building. You can then access the application at:
+
+http://localhost:8501
